@@ -1,0 +1,139 @@
+import type { AnswerResult, EvalReport, QuestionResult } from '../types.js';
+import { formatPct } from './badge.js';
+
+const esc = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const verdictBadge = (a: AnswerResult) => {
+  if (a.error) return `<span class="tag err">error</span>`;
+  const v = a.verdict ?? 'ungraded';
+  const cls = v === 'correct' ? 'ok' : v === 'partial' ? 'warn' : 'bad';
+  const hall = a.hallucinated ? ` <span class="tag hall">hallucination</span>` : '';
+  return `<span class="tag ${cls}">${v}</span>${hall}`;
+};
+
+/**
+ * Self-contained, offline-readable HTML report. Order: headline scores,
+ * error list (the shareable object), full Q&A appendix.
+ */
+export function renderHtml(report: EvalReport): string {
+  const { cold, grounded, delta } = report.scores;
+  const deltaSigned = `${delta >= 0 ? '+' : ''}${Math.round(delta * 100)}%`;
+  const site = report.site.title ?? report.site.url;
+
+  const errors = report.questions.filter(
+    (q) => q.answers.cold.verdict === 'incorrect' || q.answers.grounded.verdict === 'incorrect',
+  );
+
+  const errorCards = errors
+    .map((q) => {
+      const bad = q.answers.cold.verdict === 'incorrect' ? q.answers.cold : q.answers.grounded;
+      const which = q.answers.cold.verdict === 'incorrect' ? 'cold' : 'grounded';
+      return `<div class="card">
+  <div class="q">${esc(q.question)}</div>
+  <div class="row"><span class="lbl">Model said (${which})</span><div class="ans bad-border">${esc(bad.text.slice(0, 600))}</div></div>
+  <div class="row"><span class="lbl">What the docs actually say</span><div class="ans ok-border">${esc(q.sourcePassage.slice(0, 600))}<div class="src"><a href="${esc(q.sourceUrl)}">${esc(q.sourceUrl)}</a></div></div></div>
+</div>`;
+    })
+    .join('\n');
+
+  const appendixRows = report.questions
+    .map(
+      (q: QuestionResult, i: number) => `<details class="qa">
+  <summary><span class="num">${i + 1}</span> ${esc(q.question)} — cold: ${verdictBadge(q.answers.cold)} · grounded: ${verdictBadge(q.answers.grounded)}</summary>
+  <div class="row"><span class="lbl">Cold answer</span><div class="ans">${esc(q.answers.cold.text || q.answers.cold.error || '')}</div></div>
+  <div class="row"><span class="lbl">Grounded answer</span><div class="ans">${esc(q.answers.grounded.text || q.answers.grounded.error || '')}</div></div>
+  <div class="row"><span class="lbl">Source passage</span><div class="ans">${esc(q.sourcePassage)}<div class="src"><a href="${esc(q.sourceUrl)}">${esc(q.sourceUrl)}</a></div></div></div>
+</details>`,
+    )
+    .join('\n');
+
+  const warnings = report.warnings.length
+    ? `<section><h2>Warnings</h2><ul>${report.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></section>`
+    : '';
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Answer Accuracy — ${esc(site)}</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --text:#e6edf3; --muted:#8b949e; --accent:#2dd4bf;
+          --ok:#3fb950; --warn:#d29922; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:16px/1.6 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  main { max-width:880px; margin:0 auto; padding:40px 20px 80px; }
+  h1 { font-size:24px; margin:0 0 4px; }
+  h2 { font-size:18px; margin:40px 0 12px; color:var(--accent); }
+  .meta { color:var(--muted); font-size:14px; margin-bottom:28px; }
+  .meta code { color:var(--text); font-family:ui-monospace,Consolas,monospace; }
+  .scores { display:flex; gap:14px; align-items:stretch; flex-wrap:wrap; }
+  .tile { flex:1; min-width:180px; background:var(--panel); border:1px solid #30363d;
+          border-radius:10px; padding:18px 20px; }
+  .tile .big { font:700 40px/1.1 ui-monospace,Consolas,monospace; }
+  .tile .sub { color:var(--muted); font-size:13px; margin-top:6px; }
+  .delta { display:flex; align-items:center; justify-content:center; min-width:110px;
+           background:var(--panel); border:1px solid var(--accent); border-radius:10px;
+           color:var(--accent); font:700 24px/1 ui-monospace,Consolas,monospace; }
+  .card { background:var(--panel); border:1px solid #30363d; border-radius:10px;
+          padding:16px 18px; margin-bottom:14px; }
+  .q { font-weight:600; margin-bottom:10px; }
+  .row { margin:10px 0; }
+  .lbl { display:block; font-size:12px; text-transform:uppercase; letter-spacing:.06em;
+         color:var(--muted); margin-bottom:4px; }
+  .ans { background:#0d1117; border-left:3px solid #30363d; border-radius:4px;
+         padding:10px 12px; font-size:14px; white-space:pre-wrap; }
+  .bad-border { border-left-color:var(--bad); }
+  .ok-border { border-left-color:var(--ok); }
+  .src { margin-top:8px; font-size:12px; }
+  .src a { color:var(--accent); }
+  .tag { font:600 11px/1 ui-monospace,Consolas,monospace; padding:3px 7px; border-radius:20px; }
+  .tag.ok { background:rgba(63,185,80,.15); color:var(--ok); }
+  .tag.warn { background:rgba(210,153,34,.15); color:var(--warn); }
+  .tag.bad, .tag.err { background:rgba(248,81,73,.15); color:var(--bad); }
+  .tag.hall { background:rgba(248,81,73,.3); color:#ffb3ae; }
+  details.qa { background:var(--panel); border:1px solid #30363d; border-radius:8px;
+               padding:10px 14px; margin-bottom:8px; font-size:14px; }
+  details.qa summary { cursor:pointer; }
+  .num { color:var(--muted); font-family:ui-monospace,Consolas,monospace; margin-right:6px; }
+  footer { margin-top:48px; color:var(--muted); font-size:12px; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Agent Answer Accuracy</h1>
+  <div class="meta">
+    <a href="${esc(report.site.url)}">${esc(site)}</a> ·
+    target <code>${esc(report.target.model)}</code> ·
+    grounding <code>${esc(report.groundingSource)}</code> ·
+    ${esc(new Date(report.generatedAt).toUTCString())}
+  </div>
+
+  <div class="scores">
+    <div class="tile">
+      <div class="big">${formatPct(cold.accuracy)}</div>
+      <div class="sub">Cold — no context (${cold.correct}✓ ${cold.partial}~ ${cold.incorrect}✗, ${cold.hallucinations} hallucinations)</div>
+    </div>
+    <div class="delta">${deltaSigned}</div>
+    <div class="tile">
+      <div class="big">${formatPct(grounded.accuracy)}</div>
+      <div class="sub">Grounded — with ${esc(report.groundingSource)} (${grounded.correct}✓ ${grounded.partial}~ ${grounded.incorrect}✗, ${grounded.hallucinations} hallucinations)</div>
+    </div>
+  </div>
+
+  <h2>What AI models get wrong about ${esc(site)} (${errors.length})</h2>
+  ${errorCards || '<p class="meta">No incorrect answers — nice.</p>'}
+
+  <h2>All questions (${report.questions.length})</h2>
+  ${appendixRows}
+
+  ${warnings}
+
+  <footer>Generated by axo-eval · schema v${report.schemaVersion} · questions ${esc(report.config.questionModel)} · judge ${esc(report.config.judgeModel)}</footer>
+</main>
+</body>
+</html>`;
+}

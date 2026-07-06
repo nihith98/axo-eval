@@ -1,0 +1,23 @@
+{
+  "name": "axo-eval",
+  "version": "0.1.0",
+  "description": "Measure how accurately AI models answer questions about your docs - cold vs grounded in llms.txt",
+  "type": "module",
+  "bin": {
+    "axo-eval": "bin/axo-eval.js"
+  },
+  "main": "dist/cli.js",
+  "files": [
+    "dist",
+    "bin"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@axo/core": "0.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,53 @@
+name: 'AXO Agent Answer Accuracy'
+description: >-
+  Measure how accurately AI models answer questions about your docs — cold vs
+  grounded in your llms.txt — and fail CI if accuracy drops below a threshold.
+branding:
+  icon: 'check-circle'
+  color: 'green'
+
+inputs:
+  url:
+    description: 'Docs URL to evaluate'
+    required: true
+  min-score:
+    description: 'Fail if grounded accuracy (0-100) is below this'
+    required: false
+    default: '0'
+  questions:
+    description: 'Max questions to derive'
+    required: false
+    default: '12'
+  mock:
+    description: 'Run in offline mock mode (no API keys, for testing the wiring)'
+    required: false
+    default: 'false'
+  anthropic-api-key:
+    description: 'Anthropic API key (pass a repo secret; never logged)'
+    required: false
+  version:
+    description: 'axo-eval npm version to run'
+    required: false
+    default: 'latest'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run axo-eval
+      shell: bash
+      env:
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+      run: |
+        MOCK_FLAG=""
+        if [ "${{ inputs.mock }}" = "true" ]; then MOCK_FLAG="--mock"; fi
+        npx --yes axo-eval@${{ inputs.version }} run "${{ inputs.url }}" \
+          --questions "${{ inputs.questions }}" \
+          --min-score "${{ inputs.min-score }}" \
+          --out ./axo-eval-report $MOCK_FLAG
+    - name: Publish step summary
+      if: always()
+      shell: bash
+      run: |
+        if [ -f ./axo-eval-report/summary.md ]; then
+          cat ./axo-eval-report/summary.md >> "$GITHUB_STEP_SUMMARY"
+        fi

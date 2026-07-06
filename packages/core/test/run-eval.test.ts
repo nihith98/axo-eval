@@ -1,0 +1,85 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runEval } from '../src/index.js';
+import { renderBadge } from '../src/report/badge.js';
+import { renderHtml } from '../src/report/html.js';
+import { renderMarkdown } from '../src/report/markdown.js';
+import type { EvalReport } from '../src/types.js';
+import { startFixtureSite } from './fixture-site.js';
+
+describe('runEval end-to-end (mock models, fixture site)', () => {
+  let site: Awaited<ReturnType<typeof startFixtureSite>>;
+  let report: EvalReport;
+
+  beforeAll(async () => {
+    site = await startFixtureSite();
+    report = await runEval({
+      url: `${site.baseUrl}/`,
+      targetModel: 'mock:default',
+      questionModel: 'mock:default',
+      judgeModel: 'mock:default',
+      maxQuestions: 6,
+      maxPages: 5,
+    });
+  });
+
+  afterAll(async () => {
+    await site.close();
+  });
+
+  it('produces a complete schema-v1 report', () => {
+    expect(report.schemaVersion).toBe(1);
+    expect(report.groundingSource).toBe('llms.txt');
+    expect(report.questions.length).toBeGreaterThan(0);
+    expect(report.questions.length).toBeLessThanOrEqual(6);
+    for (const q of report.questions) {
+      expect(q.sourcePassage.length).toBeGreaterThan(0);
+      expect(q.sourceUrl).toContain('127.0.0.1');
+    }
+  });
+
+  it('grades every answer', () => {
+    for (const q of report.questions) {
+      expect(q.answers.cold.verdict).toBeDefined();
+      expect(q.answers.grounded.verdict).toBeDefined();
+    }
+  });
+
+  it('shows grounding helping (mock is seeded that way)', () => {
+    expect(report.scores.grounded.accuracy).toBeGreaterThanOrEqual(report.scores.cold.accuracy);
+    expect(report.scores.delta).toBeCloseTo(
+      report.scores.grounded.accuracy - report.scores.cold.accuracy,
+    );
+  });
+
+  it('renders all three report formats from the same report', () => {
+    const html = renderHtml(report);
+    expect(html).toContain('Agent Answer Accuracy');
+    expect(html).toContain('<!doctype html>');
+    expect(html).not.toContain('src="http'); // self-contained: no external assets
+
+    const badge = renderBadge(report);
+    expect(badge).toContain('<svg');
+    expect(badge).toContain('agent answer accuracy');
+
+    const md = renderMarkdown(report);
+    expect(md).toContain('| Condition | Accuracy |');
+    expect(md).toContain('Grounding delta');
+  });
+
+  it('hard-fails on a site with no usable content', async () => {
+    const empty = await startFixtureSite({ llmsTxt: false });
+    try {
+      await expect(
+        runEval({
+          url: `${empty.baseUrl}/nope-does-not-exist`,
+          targetModel: 'mock:default',
+          questionModel: 'mock:default',
+          judgeModel: 'mock:default',
+          maxPages: 2,
+        }),
+      ).rejects.toThrow(/No usable documentation/);
+    } finally {
+      await empty.close();
+    }
+  });
+});

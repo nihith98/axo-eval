@@ -1,0 +1,50 @@
+import type { EvalReport } from '../types.js';
+import { formatPct } from './badge.js';
+
+const signed = (delta: number) => `${delta >= 0 ? '+' : ''}${Math.round(delta * 100)}%`;
+
+/** GitHub step-summary friendly markdown. */
+export function renderMarkdown(report: EvalReport): string {
+  const { cold, grounded, delta } = report.scores;
+  const lines: string[] = [];
+  lines.push(`## Agent Answer Accuracy — ${report.site.title ?? report.site.url}`);
+  lines.push('');
+  lines.push(`Target model: \`${report.target.model}\` · Grounding: \`${report.groundingSource}\``);
+  lines.push('');
+  lines.push('| Condition | Accuracy | Correct | Partial | Incorrect | Hallucinations |');
+  lines.push('|---|---|---|---|---|---|');
+  lines.push(
+    `| Cold (no context) | **${formatPct(cold.accuracy)}** | ${cold.correct} | ${cold.partial} | ${cold.incorrect} | ${cold.hallucinations} |`,
+  );
+  lines.push(
+    `| Grounded (llms.txt) | **${formatPct(grounded.accuracy)}** | ${grounded.correct} | ${grounded.partial} | ${grounded.incorrect} | ${grounded.hallucinations} |`,
+  );
+  lines.push('');
+  lines.push(`**Grounding delta: ${signed(delta)}**`);
+  lines.push('');
+
+  const errors = report.questions.filter(
+    (q) => q.answers.cold.verdict === 'incorrect' || q.answers.grounded.verdict === 'incorrect',
+  );
+  if (errors.length > 0) {
+    lines.push(`### Top errors (${Math.min(errors.length, 5)} of ${errors.length})`);
+    for (const q of errors.slice(0, 5)) {
+      const bad = q.answers.cold.verdict === 'incorrect' ? q.answers.cold : q.answers.grounded;
+      lines.push('');
+      lines.push(`<details><summary>${q.question}</summary>`);
+      lines.push('');
+      lines.push(`**Model said:** ${bad.text.slice(0, 400)}`);
+      lines.push('');
+      lines.push(`**Docs say:** ${q.sourcePassage.slice(0, 400)} ([source](${q.sourceUrl}))`);
+      lines.push('');
+      lines.push('</details>');
+    }
+    lines.push('');
+  }
+
+  if (report.warnings.length > 0) {
+    lines.push('### Warnings');
+    for (const w of report.warnings) lines.push(`- ${w}`);
+  }
+  return lines.join('\n');
+}

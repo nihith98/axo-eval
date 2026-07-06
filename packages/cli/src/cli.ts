@@ -1,0 +1,153 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  runEval,
+  renderHtml,
+  renderBadge,
+  renderMarkdown,
+  formatPct,
+  type EvalConfig,
+  type EvalReport,
+} from '@axo/core';
+
+const HELP = `axo-eval — Agent Answer Accuracy Eval
+
+Usage:
+  axo-eval run <url> [options]
+
+Options:
+  --target <spec>       Model under test (default anthropic:claude-sonnet-5)
+                        Specs: anthropic:<model> | openai:<model> | mock:default
+  --questions <n>       Max questions to derive (default 12)
+  --pages <n>           Max pages to ingest (default 25)
+  --out <dir>           Output directory (default ./axo-eval-report)
+  --min-score <0-100>   Exit non-zero if grounded accuracy is below this
+  --mock                Run fully offline with the deterministic mock model
+  --json                Print report JSON to stdout instead of a summary
+  -h, --help            Show this help
+
+Environment:
+  ANTHROPIC_API_KEY     required for anthropic:* models
+  OPENAI_API_KEY        required for openai:* models
+
+Examples:
+  axo-eval run https://docs.example.com
+  axo-eval run https://docs.example.com --target anthropic:claude-haiku-4-5 --questions 8
+  axo-eval run https://docs.example.com --mock --out ./demo
+`;
+
+interface CliArgs {
+  url: string;
+  target?: string;
+  questions?: number;
+  pages?: number;
+  out: string;
+  minScore?: number;
+  mock: boolean;
+  json: boolean;
+}
+
+export function parseArgs(argv: string[]): CliArgs | 'help' {
+  if (argv.length === 0 || argv.includes('-h') || argv.includes('--help')) return 'help';
+  const [command, ...rest] = argv;
+  if (command !== 'run') throw new Error(`Unknown command: ${command}\n\n${HELP}`);
+
+  const args: CliArgs = { url: '', out: './axo-eval-report', mock: false, json: false };
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    const next = () => {
+      const v = rest[++i];
+      if (v === undefined) throw new Error(`Missing value for ${a}`);
+      return v;
+    };
+    if (a === '--target') args.target = next();
+    else if (a === '--questions') args.questions = Number(next());
+    else if (a === '--pages') args.pages = Number(next());
+    else if (a === '--out') args.out = next();
+    else if (a === '--min-score') args.minScore = Number(next());
+    else if (a === '--mock') args.mock = true;
+    else if (a === '--json') args.json = true;
+    else if (!a.startsWith('-') && !args.url) args.url = a;
+    else throw new Error(`Unknown option: ${a}\n\n${HELP}`);
+  }
+  if (!args.url) throw new Error(`Missing <url>\n\n${HELP}`);
+  return args;
+}
+
+function summarize(report: EvalReport, outDir: string): string {
+  const { cold, grounded, delta } = report.scores;
+  const deltaSigned = `${delta >= 0 ? '+' : ''}${Math.round(delta * 100)}%`;
+  return [
+    '',
+    `  Agent Answer Accuracy — ${report.site.title ?? report.site.url}`,
+    `  target ${report.target.model} · grounding ${report.groundingSource}`,
+    '',
+    `  Cold (no context):      ${formatPct(cold.accuracy)}   (${cold.correct}✓ ${cold.partial}~ ${cold.incorrect}✗, ${cold.hallucinations} hallucinations)`,
+    `  Grounded (llms.txt):    ${formatPct(grounded.accuracy)}   (${grounded.correct}✓ ${grounded.partial}~ ${grounded.incorrect}✗, ${grounded.hallucinations} hallucinations)`,
+    `  Grounding delta:        ${deltaSigned}`,
+    '',
+    `  Report written to ${outDir}${path.sep}report.html (+ report.json, badge.svg, summary.md)`,
+    '',
+  ].join('\n');
+}
+
+export async function main(argv: string[]): Promise<void> {
+  let parsed: CliArgs | 'help';
+  try {
+    parsed = parseArgs(argv);
+  } catch (err) {
+    console.error((err as Error).message);
+    process.exitCode = 2;
+    return;
+  }
+  if (parsed === 'help') {
+    console.log(HELP);
+    return;
+  }
+
+  const config: EvalConfig = {
+    url: parsed.url,
+    targetModel: parsed.mock ? 'mock:default' : parsed.target,
+    questionModel: parsed.mock ? 'mock:default' : undefined,
+    judgeModel: parsed.mock ? 'mock:default' : undefined,
+    maxQuestions: parsed.questions,
+    maxPages: parsed.pages,
+  };
+
+  let lastLine = '';
+  const report = await runEval(config, (e) => {
+    if (parsed.json) return;
+    const progress = e.total ? ` [${e.current}/${e.total}]` : '';
+    const line = `  ${e.stage}${progress}: ${e.message}`;
+    if (line !== lastLine) process.stderr.write(line.slice(0, 120) + '\n');
+    lastLine = line;
+  }).catch((err) => {
+    console.error(`\nError: ${(err as Error).message}`);
+    process.exitCode = 1;
+    return null;
+  });
+  if (!report) return;
+
+  const outDir = path.resolve(parsed.out);
+  await mkdir(outDir, { recursive: true });
+  await writeFile(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2));
+  await writeFile(path.join(outDir, 'report.html'), renderHtml(report));
+  await writeFile(path.join(outDir, 'badge.svg'), renderBadge(report));
+  await writeFile(path.join(outDir, 'summary.md'), renderMarkdown(report));
+
+  if (parsed.json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(summarize(report, outDir));
+  }
+
+  if (parsed.minScore !== undefined) {
+    const pct = report.scores.grounded.accuracy * 100;
+    if (pct < parsed.minScore) {
+      console.error(
+        `  FAIL: grounded accuracy ${pct.toFixed(1)}% is below --min-score ${parsed.minScore}`,
+      );
+      process.exitCode = 1;
+    }
+  }
+}
