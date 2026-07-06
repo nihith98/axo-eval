@@ -6,17 +6,50 @@ axo-eval derives realistic developer questions from your documentation, asks a m
 
 ```
   Agent Answer Accuracy — Acme Docs
-  target anthropic:claude-sonnet-5 · grounding llms.txt
+  target claude-sonnet-5 · grounding llms.txt
 
   Cold (no context):      42%   (3✓ 4~ 5✗, 3 hallucinations)
   Grounded (llms.txt):    88%   (9✓ 3~ 0✗, 0 hallucinations)
   Grounding delta:        +46%
 ```
 
-## Quick start
+axo-eval is **provider-neutral by design**: every LLM call (target answers, question derivation, and the LLM judge) speaks the OpenAI-compatible Chat Completions standard, so it plugs into OpenAI, Anthropic, OpenRouter, LiteLLM, Groq, Azure, vLLM, Ollama, or any gateway — no vendor SDK lock-in.
+
+## Setup
+
+### Prerequisites
+
+- **Node.js ≥ 20** and npm (bundled with Node) — [nodejs.org](https://nodejs.org)
+- Nothing else to install for the CLI itself — `npx axo-eval` fetches it on demand.
+- To build the repo from source (playground, tests, contributing) you also need `git`.
+
+Check your Node version:
+
+<table>
+<tr><th>Linux / macOS (bash/zsh)</th><th>Windows (PowerShell)</th></tr>
+<tr><td>
 
 ```bash
-# Demo the full pipeline offline (no API keys):
+node --version   # v20.x or newer
+```
+
+</td><td>
+
+```powershell
+node --version   # v20.x or newer
+```
+
+</td></tr>
+</table>
+
+### Zero-install quick start (just the CLI)
+
+You don't need to clone this repo to run an eval — `npx` fetches `axo-eval` on the fly.
+
+**Linux / macOS (bash/zsh):**
+
+```bash
+# Demo the full pipeline offline, no API keys:
 npx axo-eval run https://docs.yourproduct.dev --mock
 
 # Real run — works with ANY OpenAI-compatible endpoint:
@@ -25,19 +58,69 @@ export LLM_MODEL=gpt-4.1               # model for all roles
 npx axo-eval run https://docs.yourproduct.dev
 
 # Claude via Anthropic's OpenAI-compatible endpoint:
-LLM_BASE_URL=https://api.anthropic.com/v1/ LLM_MODEL=claude-sonnet-5 \
-  npx axo-eval run https://docs.yourproduct.dev
+export LLM_BASE_URL=https://api.anthropic.com/v1/
+export LLM_MODEL=claude-sonnet-5
+npx axo-eval run https://docs.yourproduct.dev
 
 # Local model via Ollama (keyless):
 npx axo-eval run https://docs.yourproduct.dev --base-url http://localhost:11434/v1 --target llama3.1
 
 # Different judge vs target:
-LLM_JUDGE_MODEL=gpt-4.1 npx axo-eval run https://docs.yourproduct.dev --target gpt-4.1-mini
+export LLM_JUDGE_MODEL=gpt-4.1
+npx axo-eval run https://docs.yourproduct.dev --target gpt-4.1-mini
 ```
 
-axo-eval is **provider-neutral by design**: every LLM call (target answers, question derivation, and the LLM judge) speaks the OpenAI-compatible Chat Completions standard, so it plugs into OpenAI, Anthropic, OpenRouter, LiteLLM, Groq, Azure, vLLM, Ollama, or any gateway — no vendor SDK lock-in.
+**Windows (PowerShell):**
+
+```powershell
+# Demo the full pipeline offline, no API keys:
+npx axo-eval run https://docs.yourproduct.dev --mock
+
+# Real run — works with ANY OpenAI-compatible endpoint:
+$env:LLM_API_KEY = "sk-..."            # your provider's key
+$env:LLM_MODEL = "gpt-4.1"             # model for all roles
+npx axo-eval run https://docs.yourproduct.dev
+
+# Claude via Anthropic's OpenAI-compatible endpoint:
+$env:LLM_BASE_URL = "https://api.anthropic.com/v1/"
+$env:LLM_MODEL = "claude-sonnet-5"
+npx axo-eval run https://docs.yourproduct.dev
+
+# Local model via Ollama (keyless):
+npx axo-eval run https://docs.yourproduct.dev --base-url http://localhost:11434/v1 --target llama3.1
+
+# Different judge vs target:
+$env:LLM_JUDGE_MODEL = "gpt-4.1"
+npx axo-eval run https://docs.yourproduct.dev --target gpt-4.1-mini
+```
+
+> Environment variables set with `export` (bash) or `$env:` (PowerShell) only last for the current shell session. To persist them, add the `export` lines to your `~/.bashrc`/`~/.zshrc`, or set them permanently on Windows with `[System.Environment]::SetEnvironmentVariable("LLM_API_KEY", "sk-...", "User")` (requires a new shell to take effect).
 
 Outputs land in `./axo-eval-report/`: `report.html` (shareable), `report.json` (canonical, schema v1), `badge.svg` (embed it), `summary.md`.
+
+### Running from a clone (for development or the web playground)
+
+**Linux / macOS (bash/zsh):**
+
+```bash
+git clone https://github.com/your-org/axo-eval.git
+cd axo-eval
+npm install
+npm run build
+node packages/cli/bin/axo-eval.js run https://docs.yourproduct.dev --mock
+```
+
+**Windows (PowerShell):**
+
+```powershell
+git clone https://github.com/your-org/axo-eval.git
+cd axo-eval
+npm install
+npm run build
+node packages/cli/bin/axo-eval.js run https://docs.yourproduct.dev --mock
+```
+
+`npm install` / `npm run build` / `npm test` are identical on both platforms — npm scripts run through Node, not the shell, so nothing else here is OS-specific.
 
 ## GitHub Action
 
@@ -55,12 +138,23 @@ Re-check accuracy in CI whenever your docs change:
 
 ## Web playground
 
+Runs locally on both platforms via the same npm scripts:
+
+**Linux / macOS (bash/zsh):**
+
 ```bash
 npm install && npm run build
 npm run dev -w apps/playground   # http://localhost:8787
 ```
 
-Paste a URL, watch the run, download the report. Mock mode works with zero keys.
+**Windows (PowerShell):**
+
+```powershell
+npm install; npm run build
+npm run dev -w apps/playground   # http://localhost:8787
+```
+
+Then open `http://localhost:8787` in a browser. Paste a docs URL, watch the run, download the report. Mock mode works with zero keys. To point the playground at a real provider instead of mock mode, set `LLM_API_KEY`/`LLM_MODEL`/`LLM_BASE_URL` (see [Setup](#setup)) before `npm run dev`.
 
 ## How it works
 
@@ -82,10 +176,27 @@ Sites without an `llms.txt` still get a report — the grounded condition uses e
 
 ## Development
 
+**Linux / macOS (bash/zsh):**
+
 ```bash
 npm install
 npm test          # vitest — all tests run offline against a fixture site
 npm run build     # tsc -b
 ```
 
+**Windows (PowerShell):**
+
+```powershell
+npm install
+npm test          # vitest — all tests run offline against a fixture site
+npm run build     # tsc -b
+```
+
 CI never calls live LLM APIs; everything runs in mock mode.
+
+### Troubleshooting
+
+- **`command not found: npx` / `npx : The term 'npx' is not recognized`** — Node.js isn't installed or isn't on `PATH`. Reinstall from [nodejs.org](https://nodejs.org) and open a new shell.
+- **PowerShell blocks scripts** (`cannot be loaded because running scripts is disabled on this system`) — this affects npm's `.ps1` shims. Run PowerShell as your normal user (not elevated) and use `npx.cmd`/`npm.cmd` if the bare command is blocked, or ask an admin to set an execution policy of at least `RemoteSigned` for your user scope.
+- **`EACCES`/permission errors on Linux/macOS** during global installs — avoid `sudo npm install -g`; use `npx` (no install needed) or a Node version manager (nvm/fnm) instead.
+- **Env vars "disappear" in a new terminal tab** — both `export` and `$env:` are session-scoped by default; see the persistence note under [Setup](#setup).
