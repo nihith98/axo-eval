@@ -14,6 +14,6 @@ Conventions:
 - The distribution promise is `npx axo-eval` working cold — the CLI package must bundle or depend only on published workspace versions; verify with `npm pack` + install in a temp dir before any release.
 - The GitHub Action stays a *composite* action wrapping the CLI. No custom JS action runtime.
 - CI never calls live LLM APIs. All CI runs use `--mock`. Live-API smoke tests are manual, documented in the runbook.
-- Secrets: `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` are consumed as env vars only, never written to config files or logs.
+- Secrets: `LLM_API_KEY` (and the legacy `OPENAI_API_KEY` fallback) are consumed as env vars only, never written to config files or logs. Endpoint selection is `LLM_BASE_URL` — never bake a provider into workflows.
 
 Definition of done: CI green on the workflow you touched, `npm pack` output inspected for the CLI when packaging changes, action tested via a workflow run (or `act`/dry-run documented if not possible).

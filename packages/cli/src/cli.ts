@@ -16,29 +16,38 @@ Usage:
   axo-eval run <url> [options]
 
 Options:
-  --target <spec>       Model under test (default anthropic:claude-sonnet-5)
-                        Specs: anthropic:<model> | openai:<model> | mock:default
-  --questions <n>       Max questions to derive (default 12)
-  --pages <n>           Max pages to ingest (default 25)
-  --out <dir>           Output directory (default ./axo-eval-report)
-  --min-score <0-100>   Exit non-zero if grounded accuracy is below this
-  --mock                Run fully offline with the deterministic mock model
-  --json                Print report JSON to stdout instead of a summary
-  -h, --help            Show this help
+  --target <model>        Model under test (default: LLM_TARGET_MODEL or LLM_MODEL env)
+  --judge <model>         Judge model (default: LLM_JUDGE_MODEL or LLM_MODEL env)
+  --question-model <m>    Question-derivation model (default: LLM_QUESTION_MODEL or LLM_MODEL)
+  --base-url <url>        OpenAI-compatible endpoint (overrides LLM_BASE_URL)
+  --questions <n>         Max questions to derive (default 12)
+  --pages <n>             Max pages to ingest (default 25)
+  --out <dir>             Output directory (default ./axo-eval-report)
+  --min-score <0-100>     Exit non-zero if grounded accuracy is below this
+  --mock                  Run fully offline with the deterministic mock model
+  --json                  Print report JSON to stdout instead of a summary
+  -h, --help              Show this help
 
-Environment:
-  ANTHROPIC_API_KEY     required for anthropic:* models
-  OPENAI_API_KEY        required for openai:* models
+Environment (open standard — works with any OpenAI-compatible endpoint):
+  LLM_BASE_URL          e.g. https://api.openai.com/v1 (default),
+                        https://api.anthropic.com/v1/ (Claude compatibility endpoint),
+                        https://openrouter.ai/api/v1, http://localhost:11434/v1 (Ollama)
+  LLM_API_KEY           provider API key (optional for keyless local endpoints)
+  LLM_MODEL             default model for all roles
+  LLM_TARGET_MODEL / LLM_JUDGE_MODEL / LLM_QUESTION_MODEL   per-role overrides
 
 Examples:
-  axo-eval run https://docs.example.com
-  axo-eval run https://docs.example.com --target anthropic:claude-haiku-4-5 --questions 8
+  LLM_MODEL=gpt-4.1 LLM_API_KEY=sk-... axo-eval run https://docs.example.com
+  axo-eval run https://docs.example.com --base-url http://localhost:11434/v1 --target llama3.1
   axo-eval run https://docs.example.com --mock --out ./demo
 `;
 
 interface CliArgs {
   url: string;
   target?: string;
+  judge?: string;
+  questionModel?: string;
+  baseUrl?: string;
   questions?: number;
   pages?: number;
   out: string;
@@ -61,6 +70,9 @@ export function parseArgs(argv: string[]): CliArgs | 'help' {
       return v;
     };
     if (a === '--target') args.target = next();
+    else if (a === '--judge') args.judge = next();
+    else if (a === '--question-model') args.questionModel = next();
+    else if (a === '--base-url') args.baseUrl = next();
     else if (a === '--questions') args.questions = Number(next());
     else if (a === '--pages') args.pages = Number(next());
     else if (a === '--out') args.out = next();
@@ -105,11 +117,13 @@ export async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (parsed.baseUrl) process.env.LLM_BASE_URL = parsed.baseUrl;
+
   const config: EvalConfig = {
     url: parsed.url,
     targetModel: parsed.mock ? 'mock:default' : parsed.target,
-    questionModel: parsed.mock ? 'mock:default' : undefined,
-    judgeModel: parsed.mock ? 'mock:default' : undefined,
+    questionModel: parsed.mock ? 'mock:default' : parsed.questionModel,
+    judgeModel: parsed.mock ? 'mock:default' : parsed.judge,
     maxQuestions: parsed.questions,
     maxPages: parsed.pages,
   };

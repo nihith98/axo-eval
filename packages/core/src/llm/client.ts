@@ -10,32 +10,61 @@ export interface LlmClient {
   complete(params: CompleteParams): Promise<string>;
 }
 
+export type ModelRole = 'target' | 'questions' | 'judge';
+
 /**
- * Resolve a model spec string into a client.
- * Specs: "anthropic:<model>", "openai:<model>", "mock:<behavior>".
- * A bare model id defaults to the anthropic provider.
+ * Provider-neutral model resolution. All real models are served through the
+ * OpenAI-compatible Chat Completions API (the open de-facto standard exposed
+ * by OpenAI, Ollama, vLLM, OpenRouter, LiteLLM, Groq, Azure, Anthropic's
+ * compatibility endpoint, etc.) — the endpoint is chosen by LLM_BASE_URL,
+ * never by the model spec.
+ *
+ * Specs: "<model>" (e.g. "gpt-4.1", "claude-sonnet-5", "llama3.1:70b")
+ *        "openai:<model>" (legacy prefix, stripped)
+ *        "mock:<behavior>" (deterministic offline client)
+ *
+ * This module is the only place in core allowed to read env vars.
  */
 export async function createClient(spec: string): Promise<LlmClient> {
-  const idx = spec.indexOf(':');
-  const provider = idx === -1 ? 'anthropic' : spec.slice(0, idx);
-  const model = idx === -1 ? spec : spec.slice(idx + 1);
-
-  switch (provider) {
-    case 'anthropic': {
-      const { AnthropicClient } = await import('./anthropic.js');
-      return new AnthropicClient(model);
-    }
-    case 'openai': {
-      const { OpenAiCompatClient } = await import('./openai.js');
-      return new OpenAiCompatClient(model);
-    }
-    case 'mock': {
-      const { MockClient } = await import('./mock.js');
-      return new MockClient(model);
-    }
-    default:
-      throw new Error(`Unknown LLM provider: ${provider}`);
+  if (spec.startsWith('mock:')) {
+    const { MockClient } = await import('./mock.js');
+    return new MockClient(spec.slice('mock:'.length));
   }
+  if (spec.startsWith('anthropic:')) {
+    throw new Error(
+      `Provider prefixes are no longer used ("${spec}"). axo-eval speaks the ` +
+        `OpenAI-compatible API to any LLM: pass the bare model name and point ` +
+        `LLM_BASE_URL at your provider (e.g. LLM_BASE_URL=https://api.anthropic.com/v1/ ` +
+        `for Claude models, or an OpenRouter/LiteLLM/Ollama endpoint).`,
+    );
+  }
+  const model = spec.startsWith('openai:') ? spec.slice('openai:'.length) : spec;
+  const { OpenAiCompatClient } = await import('./openai.js');
+  return new OpenAiCompatClient(model);
+}
+
+/**
+ * Resolve the default model for a pipeline role from the environment:
+ * LLM_TARGET_MODEL / LLM_QUESTION_MODEL / LLM_JUDGE_MODEL, falling back to
+ * LLM_MODEL for all roles. Throws with setup guidance when unconfigured.
+ */
+export function defaultModelFor(role: ModelRole): string {
+  // Treat empty strings as unset (CI often exports empty inputs).
+  const env = (name: string) => process.env[name] || undefined;
+  const perRole: Record<ModelRole, string | undefined> = {
+    target: env('LLM_TARGET_MODEL'),
+    questions: env('LLM_QUESTION_MODEL'),
+    judge: env('LLM_JUDGE_MODEL'),
+  };
+  const model = perRole[role] ?? env('LLM_MODEL');
+  if (!model) {
+    throw new Error(
+      `No model configured for role "${role}". Set LLM_MODEL (and optionally ` +
+        `LLM_TARGET_MODEL / LLM_QUESTION_MODEL / LLM_JUDGE_MODEL), plus ` +
+        `LLM_BASE_URL / LLM_API_KEY for your provider — or run with --mock.`,
+    );
+  }
+  return model;
 }
 
 /**

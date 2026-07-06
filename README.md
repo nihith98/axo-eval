@@ -19,13 +19,23 @@ axo-eval derives realistic developer questions from your documentation, asks a m
 # Demo the full pipeline offline (no API keys):
 npx axo-eval run https://docs.yourproduct.dev --mock
 
-# Real run (needs ANTHROPIC_API_KEY):
-export ANTHROPIC_API_KEY=sk-ant-...
+# Real run — works with ANY OpenAI-compatible endpoint:
+export LLM_API_KEY=sk-...              # your provider's key
+export LLM_MODEL=gpt-4.1               # model for all roles
 npx axo-eval run https://docs.yourproduct.dev
 
-# Test a different model, cap cost:
-npx axo-eval run https://docs.yourproduct.dev --target anthropic:claude-haiku-4-5 --questions 8
+# Claude via Anthropic's OpenAI-compatible endpoint:
+LLM_BASE_URL=https://api.anthropic.com/v1/ LLM_MODEL=claude-sonnet-5 \
+  npx axo-eval run https://docs.yourproduct.dev
+
+# Local model via Ollama (keyless):
+npx axo-eval run https://docs.yourproduct.dev --base-url http://localhost:11434/v1 --target llama3.1
+
+# Different judge vs target:
+LLM_JUDGE_MODEL=gpt-4.1 npx axo-eval run https://docs.yourproduct.dev --target gpt-4.1-mini
 ```
+
+axo-eval is **provider-neutral by design**: every LLM call (target answers, question derivation, and the LLM judge) speaks the OpenAI-compatible Chat Completions standard, so it plugs into OpenAI, Anthropic, OpenRouter, LiteLLM, Groq, Azure, vLLM, Ollama, or any gateway — no vendor SDK lock-in.
 
 Outputs land in `./axo-eval-report/`: `report.html` (shareable), `report.json` (canonical, schema v1), `badge.svg` (embed it), `summary.md`.
 
@@ -38,7 +48,9 @@ Re-check accuracy in CI whenever your docs change:
   with:
     url: https://docs.yourproduct.dev
     min-score: 70
-    anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+    model: gpt-4.1                        # any model on your endpoint
+    api-key: ${{ secrets.LLM_API_KEY }}
+    # base-url: https://openrouter.ai/api/v1   # optional: any OpenAI-compatible endpoint
 ```
 
 ## Web playground
@@ -53,7 +65,7 @@ Paste a URL, watch the run, download the report. Mock mode works with zero keys.
 ## How it works
 
 1. **Ingest** — discovers `llms-full.txt`/`llms.txt` at your origin root (falls back to `sitemap.xml`, then same-origin links), extracts readable text from up to 25 pages.
-2. **Question derivation** — a cheap model generates realistic developer questions, each anchored to a verbatim source passage.
+2. **Question derivation** — a (typically cheap) model generates realistic developer questions, each anchored to a verbatim source passage.
 3. **Dual-condition run** — the target model answers each question cold and grounded.
 4. **LLM-as-judge** — each answer is graded `correct` / `partial` / `incorrect` (+ hallucination flag) against the source passage *only*.
 5. **Report** — accuracy per condition, the cold-vs-grounded delta, and every wrong answer next to what your docs actually say.

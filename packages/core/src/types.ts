@@ -66,7 +66,11 @@ export interface EvalReport {
 export interface EvalConfig {
   /** Docs URL to evaluate (page, site root, or docs section). */
   url: string;
-  /** Model spec under test, e.g. "anthropic:claude-sonnet-5" or "mock:default". */
+  /**
+   * Model under test, served via the configured OpenAI-compatible endpoint
+   * (e.g. "gpt-4.1", "claude-sonnet-5", "llama3.1:70b") or "mock:default".
+   * Defaults resolve from LLM_TARGET_MODEL / LLM_MODEL env vars.
+   */
   targetModel?: string;
   questionModel?: string;
   judgeModel?: string;
@@ -105,10 +109,12 @@ export interface IngestResult {
   warnings: string[];
 }
 
+/**
+ * Numeric pipeline defaults. Model defaults are intentionally NOT hardcoded —
+ * they resolve from env (LLM_MODEL et al.) via llm/client.ts defaultModelFor()
+ * so the tool stays provider-neutral.
+ */
 export const DEFAULTS = {
-  targetModel: 'anthropic:claude-sonnet-5',
-  questionModel: 'anthropic:claude-haiku-4-5',
-  judgeModel: 'anthropic:claude-sonnet-5',
   maxQuestions: 12,
   maxPages: 25,
   maxGroundingChars: 60_000,

@@ -8,8 +8,11 @@ never run it from CI.
 
 - `sites.txt`: one docs URL per line (pick tools with real developer mindshare).
 - Cost estimate before running: per site ≈ `questions × (2 target + 2 judge calls) + 1 question-gen call`.
-  With defaults (12 questions, haiku questions / sonnet judge+target) budget ≈ $0.10-0.20 per site.
-- Export `ANTHROPIC_API_KEY`.
+  With 12 questions and a cheap question model + mid-tier judge, budget ≈ $0.10-0.20 per site.
+- Configure the endpoint: export `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`
+  (optionally `LLM_QUESTION_MODEL` cheap + `LLM_JUDGE_MODEL` strong). Any
+  OpenAI-compatible provider or gateway works; a gateway like OpenRouter/LiteLLM
+  lets the leaderboard cover multiple target models in one run.
 
 ## 2. Run
 

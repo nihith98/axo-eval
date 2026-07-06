@@ -20,8 +20,9 @@ Only the playground gets hosted (CLI/action run on user machines). Thin-slice co
 
 | Var | Purpose |
 |---|---|
-| `ANTHROPIC_API_KEY` | judge + default target/question models |
-| `OPENAI_API_KEY` | optional, OpenAI-compatible targets |
+| `LLM_BASE_URL` | OpenAI-compatible endpoint serving all models (provider-neutral) |
+| `LLM_API_KEY` | key for that endpoint (`OPENAI_API_KEY` accepted as fallback) |
+| `LLM_MODEL` | default model for all roles; `LLM_TARGET_MODEL`/`LLM_JUDGE_MODEL`/`LLM_QUESTION_MODEL` override per role |
 | `MAX_CONCURRENT_RUNS` | server-wide cap (default 2) |
 | `RATE_LIMIT_PER_HOUR` | per-IP run cap (default 3) |
 | `RUN_BUDGET_USD` | soft per-run LLM spend cap; abort run when estimate exceeds |

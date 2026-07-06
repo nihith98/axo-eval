@@ -30,7 +30,7 @@ Distribution *is* the product strategy: `npx axo-eval` must work cold, the GitHu
 
 - `action.yml` at repo root, **composite** action: setup-node → `npx axo-eval@<pinned> run ...` → write markdown summary to `$GITHUB_STEP_SUMMARY` → fail if score < `min-score` input.
 - Version by git tags `v1`, `v1.x.y`; move the `v1` major tag on compatible releases.
-- Inputs: `url` (required), `min-score` (default 0), `mock` (default false), `anthropic-api-key` (wired to env, never logged).
+- Inputs: `url` (required), `min-score` (default 0), `mock` (default false), `model`/`judge-model`/`base-url`/`api-key` (wired to `LLM_*` env vars, never logged — any OpenAI-compatible endpoint).
 
 ## CI policy
 

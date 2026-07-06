@@ -22,8 +22,17 @@ inputs:
     description: 'Run in offline mock mode (no API keys, for testing the wiring)'
     required: false
     default: 'false'
-  anthropic-api-key:
-    description: 'Anthropic API key (pass a repo secret; never logged)'
+  model:
+    description: 'Model for all roles, served via the OpenAI-compatible endpoint (e.g. gpt-4.1, claude-sonnet-5)'
+    required: false
+  judge-model:
+    description: 'Override the judge model (defaults to model)'
+    required: false
+  base-url:
+    description: 'OpenAI-compatible endpoint base URL (default https://api.openai.com/v1)'
+    required: false
+  api-key:
+    description: 'API key for the endpoint (pass a repo secret; never logged)'
     required: false
   version:
     description: 'axo-eval npm version to run'
@@ -36,7 +45,10 @@ runs:
     - name: Run axo-eval
       shell: bash
       env:
-        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        LLM_API_KEY: ${{ inputs.api-key }}
+        LLM_BASE_URL: ${{ inputs.base-url }}
+        LLM_MODEL: ${{ inputs.model }}
+        LLM_JUDGE_MODEL: ${{ inputs.judge-model }}
       run: |
         MOCK_FLAG=""
         if [ "${{ inputs.mock }}" = "true" ]; then MOCK_FLAG="--mock"; fi

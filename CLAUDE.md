@@ -29,6 +29,6 @@ Load the mapped skill(s) before editing that area even when working outside the 
 ## Hard rules
 
 - `EvalReport` is a versioned public contract — renderers adapt to it, never reshape it.
-- All LLM calls go through the `LlmClient` interface; mock mode (`--mock`) must always work with zero API keys.
+- All LLM calls go through the `LlmClient` interface and speak the **OpenAI-compatible open standard** (endpoint via `LLM_BASE_URL`/`LLM_API_KEY`, models via `LLM_MODEL` env) — never add a provider SDK dependency. Mock mode (`--mock`) must always work with zero API keys.
 - CI never calls live LLM APIs.
 - No accounts, no persistence, no data retention in the playground (thin-slice constraint).

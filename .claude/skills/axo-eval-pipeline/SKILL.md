@@ -26,8 +26,9 @@ Core is a pure library: no console, no `process.exit`, no env access outside the
 
 ## LLM rules
 
-- Every call goes through the `LlmClient` interface (`llm/client.ts`). Pipeline code never imports `anthropic.ts`/`openai.ts` directly; `createClient(spec)` factory resolves `anthropic:<model>`, `openai:<model>`, `mock:<behavior>`.
-- Default models: questions `claude-haiku-4-5-20251001`, judge `claude-sonnet-5`, target configurable.
+- **Provider-neutral by design**: all real models are served through the OpenAI-compatible Chat Completions standard (`llm/openai.ts`, fetch-based). The endpoint — OpenAI, Ollama, vLLM, OpenRouter, LiteLLM, Anthropic's compatibility endpoint, etc. — is selected by `LLM_BASE_URL`/`LLM_API_KEY` env, never by the model spec. Never reintroduce a provider SDK dependency.
+- Every call goes through the `LlmClient` interface (`llm/client.ts`). Pipeline code never imports `openai.ts`/`mock.ts` directly; `createClient(spec)` resolves a bare model name (OpenAI-compatible) or `mock:<behavior>`; the legacy `openai:` prefix is stripped.
+- Model defaults come from env only (`defaultModelFor(role)`: `LLM_TARGET_MODEL`/`LLM_QUESTION_MODEL`/`LLM_JUDGE_MODEL` → `LLM_MODEL`) — no hardcoded model names in core. `llm/` is the only place in core allowed to read env vars; treat empty-string env values as unset.
 - Prompts are exported `const` templates in the module that uses them (testable, reviewable). Judge and question prompts demand JSON output; parse with `extractJson()` (strips fences, scans for first `{`/`[`), retry once on parse failure.
 - Grounded condition uses `llms-full.txt` > `llms.txt` > concatenated extracted pages (set `report.groundingSource` accordingly).
 

@@ -1,4 +1,4 @@
-import { createClient } from './llm/client.js';
+import { createClient, defaultModelFor } from './llm/client.js';
 import { ingest } from './ingest/index.js';
 import { deriveQuestions } from './pipeline/questions.js';
 import { runDualConditions } from './pipeline/runner.js';
@@ -7,7 +7,7 @@ import { scoreAll } from './pipeline/score.js';
 import { DEFAULTS, type EvalConfig, type EvalReport, type ProgressCallback } from './types.js';
 
 export * from './types.js';
-export { createClient, extractJson } from './llm/client.js';
+export { createClient, defaultModelFor, extractJson } from './llm/client.js';
 export { renderHtml } from './report/html.js';
 export { renderBadge, formatPct } from './report/badge.js';
 export { renderMarkdown } from './report/markdown.js';
@@ -20,9 +20,9 @@ export { scoreCondition, scoreAll } from './pipeline/score.js';
  * hard-fails only when no content or no questions could be produced.
  */
 export async function runEval(config: EvalConfig, onProgress?: ProgressCallback): Promise<EvalReport> {
-  const targetModel = config.targetModel ?? DEFAULTS.targetModel;
-  const questionModel = config.questionModel ?? DEFAULTS.questionModel;
-  const judgeModel = config.judgeModel ?? DEFAULTS.judgeModel;
+  const targetModel = config.targetModel ?? defaultModelFor('target');
+  const questionModel = config.questionModel ?? defaultModelFor('questions');
+  const judgeModel = config.judgeModel ?? defaultModelFor('judge');
   const maxQuestions = config.maxQuestions ?? DEFAULTS.maxQuestions;
   const maxPages = config.maxPages ?? DEFAULTS.maxPages;
   const maxGroundingChars = config.maxGroundingChars ?? DEFAULTS.maxGroundingChars;
