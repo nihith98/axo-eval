@@ -16,22 +16,41 @@ interface Chunk {
 
 const CHUNK_SIZE = 2400;
 const MAX_CHUNKS = 24;
+/** One long page must not monopolize the chunk budget. */
+const MAX_CHUNKS_PER_PAGE = 3;
+/** Quotes shorter than this are headline stubs — no answerable ground truth. */
+const MIN_QUOTE_CHARS = 40;
 
-/** Split ingested pages into question-derivation chunks (tracked by URL). */
+/**
+ * Split ingested pages into question-derivation chunks. Chunks are taken
+ * round-robin across pages (capped per page) so questions cover the whole
+ * site instead of whatever page happened to be fetched first.
+ */
 export function chunkPages(pages: IngestedPage[]): Chunk[] {
-  const chunks: Chunk[] = [];
-  for (const page of pages) {
-    for (let i = 0; i < page.text.length; i += CHUNK_SIZE) {
+  const perPage: Chunk[][] = pages.map((page) => {
+    const chunks: Chunk[] = [];
+    for (let i = 0; i < page.text.length && chunks.length < MAX_CHUNKS_PER_PAGE; i += CHUNK_SIZE) {
       chunks.push({ url: page.url, text: page.text.slice(i, i + CHUNK_SIZE) });
-      if (chunks.length >= MAX_CHUNKS) return chunks;
+    }
+    return chunks;
+  });
+
+  const interleaved: Chunk[] = [];
+  for (let round = 0; round < MAX_CHUNKS_PER_PAGE; round++) {
+    for (const chunks of perPage) {
+      if (chunks[round]) interleaved.push(chunks[round]);
+      if (interleaved.length >= MAX_CHUNKS) return interleaved;
     }
   }
-  return chunks;
+  return interleaved;
 }
+
+const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
 /**
  * Derive realistic developer questions from the ingested pages. Each question
- * carries the verbatim source passage and URL used later by the judge.
+ * carries the verbatim source passage (display + key ground truth), the full
+ * chunk it came from (judge context), and the source URL.
  */
 export async function deriveQuestions(
   client: LlmClient,
@@ -65,15 +84,27 @@ export async function deriveQuestions(
   const questions: DerivedQuestion[] = [];
   for (const q of raw) {
     if (!q?.question || !q?.quote) continue;
-    const chunk = chunks[q.chunkIndex];
+    const quote = q.quote.trim();
+    if (quote.length < MIN_QUOTE_CHARS) {
+      warnings.push(`Dropped question (source quote too short to judge): ${q.question.slice(0, 80)}`);
+      continue;
+    }
+
+    // Attribute by content, not by the model's claimed index: prefer the
+    // chunk that actually contains the quote (models frequently misnumber).
+    const claimed = chunks[q.chunkIndex];
+    const containing = chunks.find((c) => normalize(c.text).includes(normalize(quote)));
+    const chunk = containing ?? claimed;
     if (!chunk) {
       warnings.push(`Dropped question with invalid chunk index: ${q.question.slice(0, 60)}`);
       continue;
     }
+
     questions.push({
       question: q.question.trim(),
       sourceUrl: chunk.url,
-      sourcePassage: q.quote.trim().slice(0, 1200),
+      sourcePassage: quote.slice(0, 1200),
+      sourceContext: chunk.text,
     });
     if (questions.length >= maxQuestions) break;
   }

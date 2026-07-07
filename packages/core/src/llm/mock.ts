@@ -28,6 +28,11 @@ export class MockClient implements LlmClient {
 
   async complete({ system, prompt }: CompleteParams): Promise<string> {
     if (prompt.includes(QUESTION_PROMPT_MARKER)) {
+      // "bad-questions" behavior simulates a provider that returns
+      // unparseable output (tests the error-surfacing path).
+      if (this.model === 'mock:bad-questions') {
+        return 'I am sorry, I cannot produce JSON right now.';
+      }
       return this.generateQuestions(prompt);
     }
     if (prompt.includes(JUDGE_PROMPT_MARKER)) {

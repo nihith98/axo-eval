@@ -13,6 +13,7 @@ export function extractTitle(html: string): string | undefined {
 export function htmlToText(html: string): string {
   let s = html;
   // Drop non-content regions entirely.
+  s = s.replace(/<head[\s\S]*?<\/head>/gi, ' ');
   s = s.replace(/<script[\s\S]*?<\/script>/gi, ' ');
   s = s.replace(/<style[\s\S]*?<\/style>/gi, ' ');
   s = s.replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ');

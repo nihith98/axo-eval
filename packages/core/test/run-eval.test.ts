@@ -66,6 +66,33 @@ describe('runEval end-to-end (mock models, fixture site)', () => {
     expect(md).toContain('Grounding delta');
   });
 
+  it('does not treat llms.txt itself as a content page when given its URL', async () => {
+    const r = await runEval({
+      url: `${site.baseUrl}/llms.txt`,
+      targetModel: 'mock:default',
+      questionModel: 'mock:default',
+      judgeModel: 'mock:default',
+      maxQuestions: 6,
+      maxPages: 5,
+    });
+    expect(r.questions.length).toBeGreaterThan(0);
+    for (const q of r.questions) {
+      expect(q.sourceUrl).not.toMatch(/llms(-full)?\.txt$/);
+    }
+  });
+
+  it('surfaces the underlying cause when question derivation fails', async () => {
+    await expect(
+      runEval({
+        url: `${site.baseUrl}/`,
+        targetModel: 'mock:default',
+        questionModel: 'mock:bad-questions',
+        judgeModel: 'mock:default',
+        maxPages: 3,
+      }),
+    ).rejects.toThrow(/Question derivation failed/);
+  });
+
   it('hard-fails on a site with no usable content', async () => {
     const empty = await startFixtureSite({ llmsTxt: false });
     try {

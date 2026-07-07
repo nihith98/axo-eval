@@ -25,8 +25,10 @@ const LLMS_TXT = `# Acme
 > Acme is a developer platform for shipping webhooks fast.
 
 ## Docs
-- [Authentication](/docs/auth): API keys and OAuth
-- [Rate limits](/docs/limits): quotas and 429 handling
+- [Authentication](/docs/auth): API keys and OAuth flows for user-facing integrations
+- [Rate limits](/docs/limits): request quotas, 429 handling, and Retry-After semantics
+- [Webhooks](/docs/limits): delivery concurrency, retries, and exponential backoff windows
+- [Dashboard](/docs/auth): rotating keys, project scoping, and expiry policies for API keys
 `;
 
 /** Start a tiny fixture docs site; returns its base URL and a close fn. */

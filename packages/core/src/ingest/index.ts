@@ -30,8 +30,29 @@ export async function ingest(
     pageUrls = await discoverSitemapUrls(url, maxPages);
   }
 
-  // Always include the start URL first.
-  pageUrls = [url, ...pageUrls.filter((u) => u !== url)];
+  // llms.txt / llms-full.txt are grounding docs and link indexes — never
+  // content pages. Deriving questions from them produces headline-stub
+  // passages with no answerable ground truth (users also paste the llms.txt
+  // URL directly as the start URL).
+  const isLlmsTxtUrl = (u: string) => {
+    try {
+      return /\/llms(-full)?\.txt$/i.test(new URL(u).pathname);
+    } catch {
+      return false;
+    }
+  };
+  const startIsLlmsTxt = isLlmsTxtUrl(url);
+
+  // Include the start URL first (unless it is the llms.txt itself), then
+  // dedupe candidates ignoring trailing slashes.
+  const seen = new Set<string>();
+  pageUrls = (startIsLlmsTxt ? pageUrls : [url, ...pageUrls]).filter((u) => {
+    if (isLlmsTxtUrl(u)) return false;
+    const key = u.replace(/\/$/, '');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 
   const pages: IngestedPage[] = [];
   let siteTitle: string | undefined;

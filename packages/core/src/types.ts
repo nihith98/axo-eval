@@ -92,7 +92,10 @@ export type ProgressCallback = (event: ProgressEvent) => void;
 export interface DerivedQuestion {
   question: string;
   sourceUrl: string;
+  /** Verbatim quote that answers the question (display + key ground truth). */
   sourcePassage: string;
+  /** Full chunk the passage came from — wider context for the judge. */
+  sourceContext?: string;
 }
 
 export interface IngestedPage {

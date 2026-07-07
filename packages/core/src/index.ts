@@ -54,7 +54,14 @@ export async function runEval(config: EvalConfig, onProgress?: ProgressCallback)
   onProgress?.({ stage: 'questions', message: 'Deriving questions from docs' });
   const questions = await deriveQuestions(questionGen, ingested.pages, maxQuestions, warnings);
   if (questions.length === 0) {
-    throw new Error('Question derivation produced no usable questions.');
+    // Surface the collected cause(s) — a bare message here made real
+    // failures (bad key, wrong endpoint, unparseable output) undebuggable.
+    const causes = warnings.filter(
+      (w) => w.startsWith('Question derivation failed') || w.startsWith('Dropped question'),
+    );
+    throw new Error(
+      `Question derivation produced no usable questions.${causes.length ? ` Cause: ${causes.join(' | ')}` : ''}`,
+    );
   }
 
   const answers = await runDualConditions(target, questions, groundingDoc, onProgress);

@@ -43,7 +43,7 @@ export async function judgeAnswers(
 }
 
 async function gradeOne(judge: LlmClient, q: DerivedQuestion, answer: AnswerResult): Promise<void> {
-  const prompt = judgePrompt(q.question, answer.text, q.sourcePassage);
+  const prompt = judgePrompt(q.question, answer.text, q.sourcePassage, q.sourceContext);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const output = await judge.complete({ prompt, maxTokens: 512 });

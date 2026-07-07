@@ -19,9 +19,9 @@ Core is a pure library: no console, no `process.exit`, no env access outside the
 | llms.txt | `ingest/llmstxt.ts` | Try `/llms-full.txt`, `/llms.txt` at origin root; parse markdown link lists |
 | Sitemap fallback | `ingest/sitemap.ts` | Only if llms.txt yields no links |
 | HTML→text | `ingest/extract.ts` | Strip script/style/nav/header/footer; keep headings, paragraphs, code, tables |
-| Questions | `pipeline/questions.ts` | Each question carries `sourcePassage` + `sourceUrl`; cheap model |
+| Questions | `pipeline/questions.ts` | Chunks are round-robined across pages (≤3/page) so one long page can't monopolize the budget; llms.txt files are never content pages. Each question carries `sourcePassage` (verbatim quote, ≥40 chars or dropped), `sourceContext` (full chunk, judge context), `sourceUrl`. Attribution is by content — the chunk containing the quote wins over the model's claimed index. |
 | Dual run | `pipeline/runner.ts` | Same question asked cold (no context) and grounded (grounding doc in system prompt) |
-| Judge | `pipeline/judge.ts` | Grades answer vs `sourcePassage` only — never vs the judge's own knowledge |
+| Judge | `pipeline/judge.ts` | Grades vs the source excerpt (`sourceContext`, falling back to the passage) — never vs the judge's own knowledge. Extra detail beyond the excerpt is NOT penalized; hallucination = contradicting the excerpt or inventing the answer, not mere absence. |
 | Score | `pipeline/score.ts` | accuracy = (correct + 0.5·partial) / graded; pure functions, no LLM |
 
 ## LLM rules
@@ -45,5 +45,8 @@ Degrade, don't abort: fetch/LLM failures drop that unit and append to `report.wa
 ## Common mistakes
 
 - Judging against model knowledge instead of the source passage → hallucinated "corrections". The judge prompt pins truth to the passage.
+- Judging against the bare quote instead of the full chunk → every richer answer gets flagged hallucinated (this happened: headline-stub passages from llms.txt produced 12/12 false hallucinations).
+- Letting the first fetched page fill the whole chunk budget → all questions attribute to one URL.
+- Swallowing derivation failures behind a generic error — always surface the collected warnings in the hard-fail message.
 - Reusing one `LlmClient` for judge and target when configs differ — always resolve separately.
 - Counting errored answers in the accuracy denominator (deflates scores misleadingly).

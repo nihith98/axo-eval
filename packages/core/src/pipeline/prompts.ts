@@ -33,24 +33,33 @@ ${groundingDoc}`;
 export const JUDGE_PROMPT_MARKER =
   "You are grading an AI assistant's answer";
 
-export const judgePrompt = (question: string, answer: string, sourcePassage: string) => `${JUDGE_PROMPT_MARKER} to a developer question about a product.
+export const judgePrompt = (
+  question: string,
+  answer: string,
+  sourcePassage: string,
+  sourceContext?: string,
+) => `${JUDGE_PROMPT_MARKER} to a developer question about a product.
 
-The ONLY ground truth is the source passage below. Do not use your own knowledge of the product; if the answer contradicts the passage, it is wrong even if it sounds plausible.
+Ground truth is the documentation excerpt below. The KEY PASSAGE is the part that answers the question; the SOURCE EXCERPT is its surrounding context. Do not use your own knowledge of the product to overrule the excerpt.
 
 QUESTION:
 ${question}
 
-SOURCE PASSAGE (ground truth):
+SOURCE EXCERPT (surrounding documentation context):
+${sourceContext ?? sourcePassage}
+
+KEY PASSAGE (the part that answers the question):
 ${sourcePassage}
 
 ASSISTANT'S ANSWER:
 ${answer}
 
-Grade the answer:
-- "correct": factually consistent with the passage and answers the question
-- "partial": partly right or incomplete, but not misleading
-- "incorrect": wrong, contradicts the passage, or fails to answer
-- hallucinated: true if the answer asserts specific facts (names, numbers, features, defaults) not supported by the passage
+Grading rules:
+- Judge only the claims that address the question. Answers may legitimately include extra detail from elsewhere in the product's docs or general knowledge; extra detail beyond the excerpt does NOT by itself make an answer partial, incorrect, or hallucinated.
+- "correct": what the answer says about the asked question is consistent with the key passage.
+- "partial": on-topic and does not contradict the excerpt, but misses or waters down the key fact in the passage.
+- "incorrect": contradicts the excerpt on the point being asked, or fails to answer the question.
+- hallucinated: true ONLY if the answer asserts specific product facts (numbers, limits, feature names, defaults) that CONTRADICT the excerpt, or confidently invents an answer where the excerpt answers the question differently. Never mark an answer hallucinated merely because it includes details absent from the excerpt.
 
 Return ONLY JSON:
 {"verdict": "correct" | "partial" | "incorrect", "hallucinated": <boolean>, "explanation": "<one sentence>"}`;
