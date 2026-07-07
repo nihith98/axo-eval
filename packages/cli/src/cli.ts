@@ -22,6 +22,11 @@ Options:
   --base-url <url>        OpenAI-compatible endpoint (overrides LLM_BASE_URL)
   --questions <n>         Max questions to derive (default 12)
   --pages <n>             Max pages to ingest (default 25)
+  --grounding-chars <n>   Max grounding doc size in chars (default 60000)
+  --chunk-size <n>        Question-derivation chunk size in chars (default 2400)
+  --max-chunks <n>        Total chunk budget across all pages (default 24)
+  --chunks-per-page <n>   Max chunks taken from one page (default 3)
+  --min-quote-chars <n>   Min source-quote length, shorter are dropped (default 40)
   --out <dir>             Output directory (default ./axo-eval-report)
   --min-score <0-100>     Exit non-zero if grounded accuracy is below this
   --mock                  Run fully offline with the deterministic mock model
@@ -50,6 +55,11 @@ interface CliArgs {
   baseUrl?: string;
   questions?: number;
   pages?: number;
+  groundingChars?: number;
+  chunkSize?: number;
+  maxChunks?: number;
+  chunksPerPage?: number;
+  minQuoteChars?: number;
   out: string;
   minScore?: number;
   mock: boolean;
@@ -75,6 +85,11 @@ export function parseArgs(argv: string[]): CliArgs | 'help' {
     else if (a === '--base-url') args.baseUrl = next();
     else if (a === '--questions') args.questions = Number(next());
     else if (a === '--pages') args.pages = Number(next());
+    else if (a === '--grounding-chars') args.groundingChars = Number(next());
+    else if (a === '--chunk-size') args.chunkSize = Number(next());
+    else if (a === '--max-chunks') args.maxChunks = Number(next());
+    else if (a === '--chunks-per-page') args.chunksPerPage = Number(next());
+    else if (a === '--min-quote-chars') args.minQuoteChars = Number(next());
     else if (a === '--out') args.out = next();
     else if (a === '--min-score') args.minScore = Number(next());
     else if (a === '--mock') args.mock = true;
@@ -126,6 +141,11 @@ export async function main(argv: string[]): Promise<void> {
     judgeModel: parsed.mock ? 'mock:default' : parsed.judge,
     maxQuestions: parsed.questions,
     maxPages: parsed.pages,
+    maxGroundingChars: parsed.groundingChars,
+    chunkSize: parsed.chunkSize,
+    maxChunks: parsed.maxChunks,
+    maxChunksPerPage: parsed.chunksPerPage,
+    minQuoteChars: parsed.minQuoteChars,
   };
 
   let lastLine = '';
