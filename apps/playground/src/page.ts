@@ -91,6 +91,15 @@ export const PAGE_HTML = `<!doctype html>
   .ans.bad { border-left-color:var(--bad); }
   .ans.good { border-left-color:var(--ok); }
   .src a { color:var(--accent); font-size:12px; font-family:var(--mono); }
+  .tag { font:600 11px/1 var(--mono); padding:3px 7px; border-radius:20px; }
+  .tag.ok { background:rgba(63,185,80,.15); color:var(--ok); }
+  .tag.warn { background:rgba(210,153,34,.15); color:var(--warn); }
+  .tag.bad, .tag.err { background:rgba(248,81,73,.15); color:var(--bad); }
+  .tag.hall { background:rgba(248,81,73,.3); color:#ffb3ae; }
+  details.qa { background:var(--panel); border:1px solid var(--line); border-radius:10px;
+               padding:12px 16px; margin-bottom:10px; }
+  details.qa summary { cursor:pointer; font-weight:600; font-size:14px; }
+  details.qa .num { color:var(--muted); font-family:var(--mono); margin-right:6px; }
   .actions { display:flex; gap:10px; margin-top:26px; flex-wrap:wrap; }
   .actions a, .actions button.secondary {
     background:var(--panel2); color:var(--text); border:1px solid var(--line);
@@ -131,8 +140,8 @@ export const PAGE_HTML = `<!doctype html>
       <div class="deltabox"><div class="big" id="delta">–</div><div class="sub">GROUNDING Δ</div></div>
       <div class="tile"><div class="big" id="groundPct">–</div><div class="sub" id="groundSub">Grounded — llms.txt</div></div>
     </div>
-    <h2 id="errHead"># what the model got wrong</h2>
-    <div id="errors"></div>
+    <h2 id="qHead"># all questions</h2>
+    <div id="questions"></div>
     <div class="actions">
       <button class="secondary" id="download">Download report.html</button>
       <button class="secondary" id="downloadJson">Download report.json</button>
@@ -149,6 +158,19 @@ export const PAGE_HTML = `<!doctype html>
 
   function pct(x) { var p = x * 100; return p >= 10 ? Math.round(p) + '%' : p.toFixed(1) + '%'; }
   function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+  function verdictTag(a) {
+    if (a.error) return '<span class="tag err">error</span>';
+    var v = a.verdict || 'ungraded';
+    var cls = v === 'correct' ? 'ok' : v === 'partial' ? 'warn' : 'bad';
+    var hall = a.hallucinated ? ' <span class="tag hall">hallucination</span>' : '';
+    return '<span class="tag ' + cls + '">' + v + '</span>' + hall;
+  }
+  function ansClass(a) {
+    if (a.verdict === 'incorrect') return ' bad';
+    if (a.verdict === 'correct') return ' good';
+    return '';
+  }
 
   function setStage(stage, message, current, total) {
     var steps = document.querySelectorAll('.step');
@@ -239,18 +261,24 @@ export const PAGE_HTML = `<!doctype html>
     var d = Math.round(s.delta * 100);
     document.getElementById('delta').textContent = (d >= 0 ? '+' : '') + d + '%';
 
-    var errors = report.questions.filter(function (q) {
+    var wrong = report.questions.filter(function (q) {
       return q.answers.cold.verdict === 'incorrect' || q.answers.grounded.verdict === 'incorrect';
-    });
-    document.getElementById('errHead').textContent = '# what the model got wrong (' + errors.length + ')';
-    document.getElementById('errors').innerHTML = errors.map(function (q) {
-      var bad = q.answers.cold.verdict === 'incorrect' ? q.answers.cold : q.answers.grounded;
-      var which = q.answers.cold.verdict === 'incorrect' ? 'cold' : 'grounded';
-      return '<div class="card"><div class="q">' + esc(q.question) + '</div>' +
-        '<span class="lbl">model said (' + which + ')</span><div class="ans bad">' + esc(bad.text.slice(0, 500)) + '</div>' +
-        '<span class="lbl">docs actually say</span><div class="ans good">' + esc(q.sourcePassage.slice(0, 500)) +
-        '<div class="src"><a href="' + esc(q.sourceUrl) + '" target="_blank" rel="noopener">' + esc(q.sourceUrl) + '</a></div></div></div>';
-    }).join('') || '<p style="color:var(--muted)">No incorrect answers.</p>';
+    }).length;
+    document.getElementById('qHead').textContent =
+      '# all questions (' + report.questions.length + ' \\u00b7 ' + wrong + ' with an incorrect answer)';
+    document.getElementById('questions').innerHTML = report.questions.map(function (q, i) {
+      var open = q.answers.cold.verdict === 'incorrect' || q.answers.grounded.verdict === 'incorrect';
+      return '<details class="qa"' + (open ? ' open' : '') + '>' +
+        '<summary><span class="num">' + (i + 1) + '</span> ' + esc(q.question) +
+        ' \\u2014 cold: ' + verdictTag(q.answers.cold) + ' \\u00b7 grounded: ' + verdictTag(q.answers.grounded) + '</summary>' +
+        '<span class="lbl">cold answer</span><div class="ans' + ansClass(q.answers.cold) + '">' +
+          esc(q.answers.cold.text || q.answers.cold.error || '') + '</div>' +
+        '<span class="lbl">grounded answer</span><div class="ans' + ansClass(q.answers.grounded) + '">' +
+          esc(q.answers.grounded.text || q.answers.grounded.error || '') + '</div>' +
+        '<span class="lbl">docs actually say</span><div class="ans good">' + esc(q.sourcePassage) +
+        '<div class="src"><a href="' + esc(q.sourceUrl) + '" target="_blank" rel="noopener">' + esc(q.sourceUrl) + '</a></div></div>' +
+        '</details>';
+    }).join('') || '<p style="color:var(--muted)">No questions graded.</p>';
 
     document.getElementById('result').style.display = 'block';
   }
