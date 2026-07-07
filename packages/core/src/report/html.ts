@@ -52,6 +52,10 @@ export function renderHtml(report: EvalReport): string {
     ? `<section><h2>Warnings</h2><ul>${report.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></section>`
     : '';
 
+  const mockNote = report.target.model.startsWith('mock:')
+    ? `<div class="mock-note"><strong>Demo run — mock models.</strong> Answers and verdicts are canned by the deterministic mock client; nothing was evaluated. Run without <code>--mock</code> (or uncheck mock mode) for a real evaluation.</div>`
+    : '';
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -98,6 +102,8 @@ export function renderHtml(report: EvalReport): string {
                padding:10px 14px; margin-bottom:8px; font-size:14px; }
   details.qa summary { cursor:pointer; }
   .num { color:var(--muted); font-family:ui-monospace,Consolas,monospace; margin-right:6px; }
+  .mock-note { border:1px solid var(--warn); background:rgba(210,153,34,.1); color:#e3b341;
+               border-radius:8px; padding:12px 16px; margin-bottom:20px; font-size:14px; }
   footer { margin-top:48px; color:var(--muted); font-size:12px; }
   a { color:var(--accent); }
 </style>
@@ -111,6 +117,8 @@ export function renderHtml(report: EvalReport): string {
     grounding <code>${esc(report.groundingSource)}</code> ·
     ${esc(new Date(report.generatedAt).toUTCString())}
   </div>
+
+  ${mockNote}
 
   <div class="scores">
     <div class="tile">

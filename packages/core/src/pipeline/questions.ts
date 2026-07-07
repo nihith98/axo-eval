@@ -21,10 +21,14 @@ const MAX_CHUNKS_PER_PAGE = 3;
 /** Quotes shorter than this are headline stubs — no answerable ground truth. */
 const MIN_QUOTE_CHARS = 40;
 
+const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+
 /**
  * Split ingested pages into question-derivation chunks. Chunks are taken
  * round-robin across pages (capped per page) so questions cover the whole
- * site instead of whatever page happened to be fetched first.
+ * site instead of whatever page happened to be fetched first. Chunks whose
+ * text duplicates an earlier chunk are skipped (mirrored pages, shared
+ * boilerplate).
  */
 export function chunkPages(pages: IngestedPage[]): Chunk[] {
   const perPage: Chunk[][] = pages.map((page) => {
@@ -36,16 +40,20 @@ export function chunkPages(pages: IngestedPage[]): Chunk[] {
   });
 
   const interleaved: Chunk[] = [];
+  const seen = new Set<string>();
   for (let round = 0; round < MAX_CHUNKS_PER_PAGE; round++) {
     for (const chunks of perPage) {
-      if (chunks[round]) interleaved.push(chunks[round]);
+      const chunk = chunks[round];
+      if (!chunk) continue;
+      const key = normalize(chunk.text);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      interleaved.push(chunk);
       if (interleaved.length >= MAX_CHUNKS) return interleaved;
     }
   }
   return interleaved;
 }
-
-const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
 /**
  * Derive realistic developer questions from the ingested pages. Each question
@@ -82,9 +90,19 @@ export async function deriveQuestions(
   }
 
   const questions: DerivedQuestion[] = [];
+  const seenQuestions = new Set<string>();
+  let duplicates = 0;
   for (const q of raw) {
     if (!q?.question || !q?.quote) continue;
     const quote = q.quote.trim();
+    // Repeated boilerplate across pages yields the same question per chunk;
+    // keep the first occurrence only.
+    const key = normalize(q.question);
+    if (seenQuestions.has(key)) {
+      duplicates++;
+      continue;
+    }
+    seenQuestions.add(key);
     if (quote.length < MIN_QUOTE_CHARS) {
       warnings.push(`Dropped question (source quote too short to judge): ${q.question.slice(0, 80)}`);
       continue;
@@ -107,6 +125,9 @@ export async function deriveQuestions(
       sourceContext: chunk.text,
     });
     if (questions.length >= maxQuestions) break;
+  }
+  if (duplicates > 0) {
+    warnings.push(`Dropped ${duplicates} duplicate question(s) — repeated content across pages.`);
   }
   return questions;
 }

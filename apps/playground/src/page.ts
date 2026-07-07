@@ -108,6 +108,9 @@ export const PAGE_HTML = `<!doctype html>
   }
   #error { display:none; margin-top:30px; border:1px solid var(--bad); background:rgba(248,81,73,.08);
            color:#ffb3ae; border-radius:8px; padding:14px 18px; font-family:var(--mono); font-size:14px; }
+  #mockNote { display:none; margin-bottom:18px; border:1px solid var(--warn);
+              background:rgba(210,153,34,.1); color:#e3b341; border-radius:8px;
+              padding:12px 16px; font-size:14px; }
   footer { margin-top:70px; color:var(--muted); font-size:12px; font-family:var(--mono); }
   footer a { color:var(--accent); }
 </style>
@@ -135,6 +138,7 @@ export const PAGE_HTML = `<!doctype html>
   <div id="error"></div>
 
   <section id="result">
+    <div id="mockNote"><strong>Demo run — mock models.</strong> Answers and verdicts are canned by the deterministic mock client; nothing was evaluated. Uncheck “mock mode” to run against a real model.</div>
     <div class="scores">
       <div class="tile"><div class="big" id="coldPct">–</div><div class="sub" id="coldSub">Cold — no context</div></div>
       <div class="deltabox"><div class="big" id="delta">–</div><div class="sub">GROUNDING Δ</div></div>
@@ -251,6 +255,8 @@ export const PAGE_HTML = `<!doctype html>
     document.querySelectorAll('.step').forEach(function (el) {
       el.classList.remove('active'); el.classList.add('done');
     });
+    document.getElementById('mockNote').style.display =
+      report.target.model.indexOf('mock:') === 0 ? 'block' : 'none';
     var s = report.scores;
     document.getElementById('coldPct').textContent = pct(s.cold.accuracy);
     document.getElementById('groundPct').textContent = pct(s.grounded.accuracy);

@@ -30,6 +30,15 @@ describe('chunkPages', () => {
     const hugeCount = chunks.filter((c) => c.url === 'https://e.com/huge').length;
     expect(hugeCount).toBeLessThanOrEqual(3);
   });
+
+  it('drops chunks whose text duplicates an earlier chunk', () => {
+    // Same content served under two URLs (mirrored/duplicate pages).
+    const text = `Identical marketing banner. ${'Fraud prevention platform overview. '.repeat(30)}`;
+    const pages = [page('https://e.com/', text), page('https://e.com/index.html', text)];
+    const chunks = chunkPages(pages);
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0].url).toBe('https://e.com/');
+  });
 });
 
 describe('deriveQuestions', () => {
@@ -71,6 +80,21 @@ describe('deriveQuestions', () => {
     expect(questions).toHaveLength(1);
     expect(questions[0].question).toContain('rate limit');
     expect(warnings.some((w) => w.includes('too short'))).toBe(true);
+  });
+
+  it('dedupes questions with identical text', async () => {
+    // Boilerplate repeated across pages makes models emit the same question
+    // per chunk (this happened: 12 identical SardineCon banner questions).
+    const dup = {
+      question: 'What is the default rate limit?',
+      chunkIndex: 1,
+      quote: 'The default rate limit is 120 requests per minute per project',
+    };
+    const client = stubClient(JSON.stringify([dup, { ...dup, chunkIndex: 0 }, dup]));
+    const warnings: string[] = [];
+    const questions = await deriveQuestions(client, pages, 5, warnings);
+    expect(questions).toHaveLength(1);
+    expect(warnings.some((w) => w.includes('duplicate'))).toBe(true);
   });
 
   it('attaches the full chunk as judge context', async () => {
