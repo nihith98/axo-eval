@@ -53,6 +53,23 @@ export const PAGE_HTML = `<!doctype html>
     display:flex; align-items:center; gap:8px; width:100%;
     color:var(--muted); font-size:13px; font-family:var(--mono); margin-top:2px;
   }
+  /* advanced settings */
+  details.adv { margin-top:16px; border:1px solid var(--line); border-radius:10px;
+                background:var(--panel); }
+  details.adv summary { cursor:pointer; padding:11px 16px; font:13px var(--mono);
+                        color:var(--muted); letter-spacing:.04em; }
+  details.adv[open] summary { border-bottom:1px dashed var(--line); }
+  .advgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr));
+             gap:12px; padding:14px 16px 18px; }
+  .advsec { grid-column:1/-1; font:11px var(--mono); color:var(--accent);
+            text-transform:uppercase; letter-spacing:.1em; margin-top:4px; }
+  .advgrid label { display:flex; flex-direction:column; gap:5px;
+                   font:11px var(--mono); color:var(--muted);
+                   text-transform:uppercase; letter-spacing:.05em; }
+  .advgrid input { background:var(--bg); color:var(--text); border:1px solid var(--line);
+                   border-radius:6px; padding:8px 10px; font:13px var(--mono);
+                   outline:none; transition:border-color .15s; }
+  .advgrid input:focus { border-color:var(--accent); }
   /* progress checklist */
   #progress { margin-top:38px; display:none; }
   .step { display:flex; align-items:baseline; gap:12px; font-family:var(--mono); font-size:14px;
@@ -126,6 +143,25 @@ export const PAGE_HTML = `<!doctype html>
     <button id="go" type="submit">Run eval</button>
     <label class="mock"><input type="checkbox" id="mock" checked> mock mode (no API cost — demo the pipeline)</label>
   </form>
+
+  <details class="adv">
+    <summary>advanced settings — models, run size, chunking (blank = default)</summary>
+    <div class="advgrid">
+      <div class="advsec">models — ignored in mock mode</div>
+      <label>target model<input id="cfgTarget" type="text" placeholder="env default"></label>
+      <label>question model<input id="cfgQuestionModel" type="text" placeholder="env default"></label>
+      <label>judge model<input id="cfgJudge" type="text" placeholder="env default"></label>
+      <div class="advsec">run size</div>
+      <label>questions (1–24)<input id="cfgQuestions" type="number" min="1" max="24" placeholder="12"></label>
+      <label>pages crawled (1–50)<input id="cfgPages" type="number" min="1" max="50" placeholder="25"></label>
+      <label>grounding chars (1k–200k)<input id="cfgGrounding" type="number" min="1000" max="200000" step="1000" placeholder="60000"></label>
+      <div class="advsec">chunking</div>
+      <label>chunk size (400–8000)<input id="cfgChunkSize" type="number" min="400" max="8000" step="100" placeholder="2400"></label>
+      <label>max chunks (4–48)<input id="cfgMaxChunks" type="number" min="4" max="48" placeholder="24"></label>
+      <label>chunks per page (1–8)<input id="cfgPerPage" type="number" min="1" max="8" placeholder="3"></label>
+      <label>min quote chars (10–200)<input id="cfgMinQuote" type="number" min="10" max="200" placeholder="40"></label>
+    </div>
+  </details>
 
   <div id="progress">
     <div class="step" data-stage="fetch"><span class="dot"></span> fetch docs + llms.txt <span class="detail"></span></div>
@@ -203,12 +239,28 @@ export const PAGE_HTML = `<!doctype html>
     setStage('fetch', 'starting');
 
     try {
+      var cfgVal = function (id) {
+        var v = document.getElementById(id).value.trim();
+        return v || undefined;
+      };
       var res = await fetch('/api/run', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           url: document.getElementById('url').value,
           mock: document.getElementById('mock').checked,
+          config: {
+            targetModel: cfgVal('cfgTarget'),
+            questionModel: cfgVal('cfgQuestionModel'),
+            judgeModel: cfgVal('cfgJudge'),
+            maxQuestions: cfgVal('cfgQuestions'),
+            maxPages: cfgVal('cfgPages'),
+            maxGroundingChars: cfgVal('cfgGrounding'),
+            chunkSize: cfgVal('cfgChunkSize'),
+            maxChunks: cfgVal('cfgMaxChunks'),
+            maxChunksPerPage: cfgVal('cfgPerPage'),
+            minQuoteChars: cfgVal('cfgMinQuote'),
+          },
         }),
       });
       if (!res.ok || !res.body) throw new Error(await res.text() || ('HTTP ' + res.status));

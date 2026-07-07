@@ -52,7 +52,12 @@ export async function runEval(config: EvalConfig, onProgress?: ProgressCallback)
   }
 
   onProgress?.({ stage: 'questions', message: 'Deriving questions from docs' });
-  const questions = await deriveQuestions(questionGen, ingested.pages, maxQuestions, warnings);
+  const questions = await deriveQuestions(questionGen, ingested.pages, maxQuestions, warnings, {
+    chunkSize: config.chunkSize,
+    maxChunks: config.maxChunks,
+    maxChunksPerPage: config.maxChunksPerPage,
+    minQuoteChars: config.minQuoteChars,
+  });
   if (questions.length === 0) {
     // Surface the collected cause(s) — a bare message here made real
     // failures (bad key, wrong endpoint, unparseable output) undebuggable.

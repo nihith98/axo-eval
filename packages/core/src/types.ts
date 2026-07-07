@@ -78,6 +78,14 @@ export interface EvalConfig {
   maxPages?: number;
   /** Cap on grounding doc size passed to the model, in characters. */
   maxGroundingChars?: number;
+  /** Question-derivation chunk size in characters. */
+  chunkSize?: number;
+  /** Total chunk budget across all pages. */
+  maxChunks?: number;
+  /** Per-page chunk cap so one long page can't monopolize the budget. */
+  maxChunksPerPage?: number;
+  /** Minimum source-quote length; shorter quotes are unjudgeable stubs. */
+  minQuoteChars?: number;
 }
 
 export interface ProgressEvent {
@@ -121,4 +129,8 @@ export const DEFAULTS = {
   maxQuestions: 12,
   maxPages: 25,
   maxGroundingChars: 60_000,
+  chunkSize: 2400,
+  maxChunks: 24,
+  maxChunksPerPage: 3,
+  minQuoteChars: 40,
 } as const;

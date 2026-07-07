@@ -31,6 +31,21 @@ describe('chunkPages', () => {
     expect(hugeCount).toBeLessThanOrEqual(3);
   });
 
+  it('honors custom chunking options', () => {
+    // Distinct content per 1000-char chunk so the dedupe doesn't collapse them.
+    const distinct = (seed: string) =>
+      Array.from({ length: 5 }, (_, i) => String.fromCharCode(seed.charCodeAt(0) + i).repeat(1000)).join('');
+    const chunks = chunkPages([page('https://e.com/a', distinct('A'))], { chunkSize: 1000, maxChunksPerPage: 5 });
+    expect(chunks).toHaveLength(5);
+    expect(chunks[0].text).toHaveLength(1000);
+    // Total budget override caps the output.
+    const capped = chunkPages(
+      [page('https://e.com/a', distinct('A')), page('https://e.com/b', distinct('G'))],
+      { chunkSize: 1000, maxChunksPerPage: 5, maxChunks: 4 },
+    );
+    expect(capped).toHaveLength(4);
+  });
+
   it('drops chunks whose text duplicates an earlier chunk', () => {
     // Same content served under two URLs (mirrored/duplicate pages).
     const text = `Identical marketing banner. ${'Fraud prevention platform overview. '.repeat(30)}`;
@@ -80,6 +95,15 @@ describe('deriveQuestions', () => {
     expect(questions).toHaveLength(1);
     expect(questions[0].question).toContain('rate limit');
     expect(warnings.some((w) => w.includes('too short'))).toBe(true);
+  });
+
+  it('honors a custom minQuoteChars threshold', async () => {
+    const client = stubClient(
+      JSON.stringify([{ question: 'What about auth?', chunkIndex: 0, quote: 'Authentication details.' }]),
+    );
+    // 23-char quote: dropped at the default threshold, kept at a lower one.
+    expect(await deriveQuestions(client, pages, 5, [])).toHaveLength(0);
+    expect(await deriveQuestions(client, pages, 5, [], { minQuoteChars: 10 })).toHaveLength(1);
   });
 
   it('dedupes questions with identical text', async () => {

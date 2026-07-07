@@ -1,7 +1,7 @@
 import type { LlmClient } from '../llm/client.js';
 import { extractJson } from '../llm/client.js';
 import { questionPrompt } from './prompts.js';
-import type { DerivedQuestion, IngestedPage } from '../types.js';
+import { DEFAULTS, type DerivedQuestion, type IngestedPage } from '../types.js';
 
 interface RawQuestion {
   question: string;
@@ -14,12 +14,15 @@ interface Chunk {
   text: string;
 }
 
-const CHUNK_SIZE = 2400;
-const MAX_CHUNKS = 24;
-/** One long page must not monopolize the chunk budget. */
-const MAX_CHUNKS_PER_PAGE = 3;
-/** Quotes shorter than this are headline stubs — no answerable ground truth. */
-const MIN_QUOTE_CHARS = 40;
+/** Tunable chunking knobs; anything unset falls back to DEFAULTS. */
+export interface ChunkingOptions {
+  chunkSize?: number;
+  maxChunks?: number;
+  /** One long page must not monopolize the chunk budget. */
+  maxChunksPerPage?: number;
+  /** Quotes shorter than this are headline stubs — no answerable ground truth. */
+  minQuoteChars?: number;
+}
 
 const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -30,18 +33,22 @@ const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
  * text duplicates an earlier chunk are skipped (mirrored pages, shared
  * boilerplate).
  */
-export function chunkPages(pages: IngestedPage[]): Chunk[] {
+export function chunkPages(pages: IngestedPage[], opts: ChunkingOptions = {}): Chunk[] {
+  const chunkSize = opts.chunkSize ?? DEFAULTS.chunkSize;
+  const maxChunks = opts.maxChunks ?? DEFAULTS.maxChunks;
+  const maxChunksPerPage = opts.maxChunksPerPage ?? DEFAULTS.maxChunksPerPage;
+
   const perPage: Chunk[][] = pages.map((page) => {
     const chunks: Chunk[] = [];
-    for (let i = 0; i < page.text.length && chunks.length < MAX_CHUNKS_PER_PAGE; i += CHUNK_SIZE) {
-      chunks.push({ url: page.url, text: page.text.slice(i, i + CHUNK_SIZE) });
+    for (let i = 0; i < page.text.length && chunks.length < maxChunksPerPage; i += chunkSize) {
+      chunks.push({ url: page.url, text: page.text.slice(i, i + chunkSize) });
     }
     return chunks;
   });
 
   const interleaved: Chunk[] = [];
   const seen = new Set<string>();
-  for (let round = 0; round < MAX_CHUNKS_PER_PAGE; round++) {
+  for (let round = 0; round < maxChunksPerPage; round++) {
     for (const chunks of perPage) {
       const chunk = chunks[round];
       if (!chunk) continue;
@@ -49,7 +56,7 @@ export function chunkPages(pages: IngestedPage[]): Chunk[] {
       if (seen.has(key)) continue;
       seen.add(key);
       interleaved.push(chunk);
-      if (interleaved.length >= MAX_CHUNKS) return interleaved;
+      if (interleaved.length >= maxChunks) return interleaved;
     }
   }
   return interleaved;
@@ -65,8 +72,10 @@ export async function deriveQuestions(
   pages: IngestedPage[],
   maxQuestions: number,
   warnings: string[],
+  opts: ChunkingOptions = {},
 ): Promise<DerivedQuestion[]> {
-  const chunks = chunkPages(pages);
+  const minQuoteChars = opts.minQuoteChars ?? DEFAULTS.minQuoteChars;
+  const chunks = chunkPages(pages, opts);
   if (chunks.length === 0) return [];
 
   const chunksBlock = chunks
@@ -103,7 +112,7 @@ export async function deriveQuestions(
       continue;
     }
     seenQuestions.add(key);
-    if (quote.length < MIN_QUOTE_CHARS) {
+    if (quote.length < minQuoteChars) {
       warnings.push(`Dropped question (source quote too short to judge): ${q.question.slice(0, 80)}`);
       continue;
     }

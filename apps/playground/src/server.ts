@@ -27,8 +27,23 @@ export const app = new Hono();
 app.get('/', (c) => c.html(PAGE_HTML));
 app.get('/healthz', (c) => c.json({ ok: true }));
 
+/** Clamp a user-supplied number into [min, max]; undefined = use core default. */
+const num = (v: unknown, min: number, max: number): number | undefined => {
+  if (v === undefined || v === null || v === '') return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : undefined;
+};
+const str = (v: unknown): string | undefined =>
+  typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : undefined;
+
+interface RunBody {
+  url?: string;
+  mock?: boolean;
+  config?: Record<string, unknown>;
+}
+
 app.post('/api/run', async (c) => {
-  const body = await c.req.json<{ url?: string; mock?: boolean }>().catch(() => null);
+  const body = await c.req.json<RunBody>().catch(() => null);
   if (!body?.url || !/^https?:\/\//.test(body.url)) {
     return c.text('A valid http(s) docs URL is required.', 400);
   }
@@ -48,12 +63,21 @@ app.post('/api/run', async (c) => {
       const send = (event: string, data: unknown) =>
         stream.writeSSE({ event, data: JSON.stringify(data) });
       try {
+        // User-tunable knobs, clamped server-side (cost/abuse guardrails).
+        const cfg = body.config ?? {};
         const report: EvalReport = await runEval(
           {
             url: body.url!,
-            targetModel: body.mock ? 'mock:default' : undefined,
-            questionModel: body.mock ? 'mock:default' : undefined,
-            judgeModel: body.mock ? 'mock:default' : undefined,
+            targetModel: body.mock ? 'mock:default' : str(cfg.targetModel),
+            questionModel: body.mock ? 'mock:default' : str(cfg.questionModel),
+            judgeModel: body.mock ? 'mock:default' : str(cfg.judgeModel),
+            maxQuestions: num(cfg.maxQuestions, 1, 24),
+            maxPages: num(cfg.maxPages, 1, 50),
+            maxGroundingChars: num(cfg.maxGroundingChars, 1_000, 200_000),
+            chunkSize: num(cfg.chunkSize, 400, 8_000),
+            maxChunks: num(cfg.maxChunks, 4, 48),
+            maxChunksPerPage: num(cfg.maxChunksPerPage, 1, 8),
+            minQuoteChars: num(cfg.minQuoteChars, 10, 200),
           },
           (e: ProgressEvent) => void send('progress', e),
         );
