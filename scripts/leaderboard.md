@@ -52,5 +52,5 @@ rows.forEach((r, i) => console.log(`| ${i + 1} | ${r.site} | ${Math.round(r.cold
 - Write up findings (aggregate stats: median cold accuracy, median delta, % of sites with llms.txt).
 - Ship the post with the table, then email each evaluated team their own `report.html`:
   "here's what agents get wrong about you, free."
-- Track responses per the demand-signal rubric in
-  `Pre-Generation-Documents/AXO-Thin-Slice-Overview.md` §6.
+- Track responses per the demand-signal rubric in `AXO-Thin-Slice-Overview.md` §6
+  (kept on the `archive/pre-generation-docs` branch, under `Pre-Generation-Documents/`).
