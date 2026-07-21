@@ -45,6 +45,8 @@ All LLM calls speak the **OpenAI-compatible open standard** — point it at any 
 | `LLM_MODEL` | Default model for all roles. |
 | `LLM_TARGET_MODEL` / `LLM_JUDGE_MODEL` / `LLM_QUESTION_MODEL` | Per-role overrides. |
 
+`LLM_API_KEY` and `LLM_BASE_URL` fall back to `OPENAI_API_KEY` / `OPENAI_BASE_URL` when unset, so an existing OpenAI key works with no extra setup.
+
 ```bash
 LLM_MODEL=gpt-4.1 LLM_API_KEY=sk-... axo-eval run https://docs.example.com
 ```
