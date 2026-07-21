@@ -49,7 +49,7 @@ You don't need to clone this repo to run an eval — `npx` fetches `axo-eval` on
 **Linux / macOS (bash/zsh):**
 
 ```bash
-# Demo the full pipeline offline, no API keys:
+# Demo the full pipeline with no API keys — no LLM calls, but it still fetches the docs URL:
 npx axo-eval run https://hono.dev --mock
 
 # Real run — works with ANY OpenAI-compatible endpoint:
@@ -73,7 +73,7 @@ npx axo-eval run https://hono.dev --target gpt-4.1-mini
 **Windows (PowerShell):**
 
 ```powershell
-# Demo the full pipeline offline, no API keys:
+# Demo the full pipeline with no API keys — no LLM calls, but it still fetches the docs URL:
 npx axo-eval run https://hono.dev --mock
 
 # Real run — works with ANY OpenAI-compatible endpoint:

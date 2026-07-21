@@ -3,10 +3,10 @@
 Measure how accurately AI models answer real questions about your product's docs — **cold** (no context) vs. **grounded** in the site's `llms.txt` — and see exactly what they get wrong.
 
 ```bash
-npx axo-eval@latest run https://docs.example.com --mock
+npx axo-eval@latest run https://hono.dev --mock
 ```
 
-`--mock` runs fully offline with a deterministic model and **needs zero API keys** — the fastest way to see the output shape. Drop `--mock` and set the env vars below to run against a real model.
+`--mock` uses a deterministic mock model — **no LLM calls, no API keys** — the fastest way to see the output shape. It still fetches the docs URL over the network, so point it at a real site. Drop `--mock` and set the env vars below to run against a real model.
 
 ## What it does
 
@@ -26,7 +26,7 @@ Common options:
 
 | Option | Description |
 |---|---|
-| `--mock` | Run fully offline with the deterministic mock model (no keys). |
+| `--mock` | Deterministic mock model — no LLM calls, no keys (still fetches the URL). |
 | `--questions <n>` | Max questions to derive (default 12). |
 | `--out <dir>` | Output directory (default `./axo-eval-report`). |
 | `--min-score <0-100>` | Exit non-zero if grounded accuracy is below this (for CI). |

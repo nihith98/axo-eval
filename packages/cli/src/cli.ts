@@ -29,7 +29,8 @@ Options:
   --min-quote-chars <n>   Min source-quote length, shorter are dropped (default 40)
   --out <dir>             Output directory (default ./axo-eval-report)
   --min-score <0-100>     Exit non-zero if grounded accuracy is below this
-  --mock                  Run fully offline with the deterministic mock model
+  --mock                  Use the deterministic mock model — no LLM calls, no API keys
+                          (still fetches the docs URL over the network)
   --json                  Print report JSON to stdout instead of a summary
   -h, --help              Show this help
 
