@@ -96,6 +96,8 @@ npx axo-eval run https://hono.dev --target gpt-4.1-mini
 
 > Environment variables set with `export` (bash) or `$env:` (PowerShell) only last for the current shell session. To persist them, add the `export` lines to your `~/.bashrc`/`~/.zshrc`, or set them permanently on Windows with `[System.Environment]::SetEnvironmentVariable("LLM_API_KEY", "sk-...", "User")` (requires a new shell to take effect).
 
+> Already have `OPENAI_API_KEY` (and optionally `OPENAI_BASE_URL`) exported? axo-eval reads those as fallbacks when the matching `LLM_*` vars are unset, so an existing OpenAI key just works — you only need to set `LLM_MODEL` to choose the model.
+
 Outputs land in `./axo-eval-report/`: `report.html` (shareable), `report.json` (canonical, schema v1), `badge.svg` (embed it), `summary.md`.
 
 ### Running from a clone (for development or the web playground)
