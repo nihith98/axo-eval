@@ -19,7 +19,7 @@ inputs:
     required: false
     default: '12'
   mock:
-    description: 'Run in offline mock mode (no API keys, for testing the wiring)'
+    description: 'Mock mode: no LLM calls, no API keys (still fetches the URL), for testing the wiring'
     required: false
     default: 'false'
   model:

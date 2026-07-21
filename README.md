@@ -49,49 +49,49 @@ You don't need to clone this repo to run an eval — `npx` fetches `axo-eval` on
 **Linux / macOS (bash/zsh):**
 
 ```bash
-# Demo the full pipeline offline, no API keys:
-npx axo-eval run https://docs.yourproduct.dev --mock
+# Demo the full pipeline with no API keys — no LLM calls, but it still fetches the docs URL:
+npx axo-eval run https://hono.dev --mock
 
 # Real run — works with ANY OpenAI-compatible endpoint:
 export LLM_API_KEY=sk-...              # your provider's key
 export LLM_MODEL=gpt-4.1               # model for all roles
-npx axo-eval run https://docs.yourproduct.dev
+npx axo-eval run https://hono.dev
 
 # Claude via Anthropic's OpenAI-compatible endpoint:
 export LLM_BASE_URL=https://api.anthropic.com/v1/
 export LLM_MODEL=claude-sonnet-5
-npx axo-eval run https://docs.yourproduct.dev
+npx axo-eval run https://hono.dev
 
 # Local model via Ollama (keyless):
-npx axo-eval run https://docs.yourproduct.dev --base-url http://localhost:11434/v1 --target llama3.1
+npx axo-eval run https://hono.dev --base-url http://localhost:11434/v1 --target llama3.1
 
 # Different judge vs target:
 export LLM_JUDGE_MODEL=gpt-4.1
-npx axo-eval run https://docs.yourproduct.dev --target gpt-4.1-mini
+npx axo-eval run https://hono.dev --target gpt-4.1-mini
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-# Demo the full pipeline offline, no API keys:
-npx axo-eval run https://docs.yourproduct.dev --mock
+# Demo the full pipeline with no API keys — no LLM calls, but it still fetches the docs URL:
+npx axo-eval run https://hono.dev --mock
 
 # Real run — works with ANY OpenAI-compatible endpoint:
 $env:LLM_API_KEY = "sk-..."            # your provider's key
 $env:LLM_MODEL = "gpt-4.1"             # model for all roles
-npx axo-eval run https://docs.yourproduct.dev
+npx axo-eval run https://hono.dev
 
 # Claude via Anthropic's OpenAI-compatible endpoint:
 $env:LLM_BASE_URL = "https://api.anthropic.com/v1/"
 $env:LLM_MODEL = "claude-sonnet-5"
-npx axo-eval run https://docs.yourproduct.dev
+npx axo-eval run https://hono.dev
 
 # Local model via Ollama (keyless):
-npx axo-eval run https://docs.yourproduct.dev --base-url http://localhost:11434/v1 --target llama3.1
+npx axo-eval run https://hono.dev --base-url http://localhost:11434/v1 --target llama3.1
 
 # Different judge vs target:
 $env:LLM_JUDGE_MODEL = "gpt-4.1"
-npx axo-eval run https://docs.yourproduct.dev --target gpt-4.1-mini
+npx axo-eval run https://hono.dev --target gpt-4.1-mini
 ```
 
 > Environment variables set with `export` (bash) or `$env:` (PowerShell) only last for the current shell session. To persist them, add the `export` lines to your `~/.bashrc`/`~/.zshrc`, or set them permanently on Windows with `[System.Environment]::SetEnvironmentVariable("LLM_API_KEY", "sk-...", "User")` (requires a new shell to take effect).
@@ -103,21 +103,21 @@ Outputs land in `./axo-eval-report/`: `report.html` (shareable), `report.json` (
 **Linux / macOS (bash/zsh):**
 
 ```bash
-git clone https://github.com/your-org/axo-eval.git
+git clone https://github.com/nihith98/axo-eval.git
 cd axo-eval
 npm install
 npm run build
-node packages/cli/bin/axo-eval.js run https://docs.yourproduct.dev --mock
+node packages/cli/bin/axo-eval.js run https://hono.dev --mock
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-git clone https://github.com/your-org/axo-eval.git
+git clone https://github.com/nihith98/axo-eval.git
 cd axo-eval
 npm install
 npm run build
-node packages/cli/bin/axo-eval.js run https://docs.yourproduct.dev --mock
+node packages/cli/bin/axo-eval.js run https://hono.dev --mock
 ```
 
 `npm install` / `npm run build` / `npm test` are identical on both platforms — npm scripts run through Node, not the shell, so nothing else here is OS-specific.
@@ -127,9 +127,9 @@ node packages/cli/bin/axo-eval.js run https://docs.yourproduct.dev --mock
 Re-check accuracy in CI whenever your docs change:
 
 ```yaml
-- uses: your-org/axo-eval@v1
+- uses: nihith98/axo-eval@v1
   with:
-    url: https://docs.yourproduct.dev
+    url: https://hono.dev
     min-score: 70
     model: gpt-4.1                        # any model on your endpoint
     api-key: ${{ secrets.LLM_API_KEY }}
