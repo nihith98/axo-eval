@@ -7,15 +7,35 @@
     "axo-eval": "bin/axo-eval.js"
   },
   "main": "dist/cli.js",
+  "keywords": [
+    "llm",
+    "eval",
+    "evaluation",
+    "rag",
+    "grounding",
+    "llms-txt",
+    "documentation",
+    "openai-compatible",
+    "cli",
+    "ai-accuracy"
+  ],
+  "author": "Nihith Sistla <nihithsistla98@gmail.com>",
+  "license": "MIT",
+  "homepage": "https://github.com/nihith98/axo-eval#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nihith98/axo-eval.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/nihith98/axo-eval/issues"
+  },
   "files": [
     "dist",
     "bin"
   ],
   "scripts": {
-    "build": "tsc -b"
-  },
-  "dependencies": {
-    "@axo/core": "0.1.0"
+    "build": "tsc -b && esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/cli.js"
   },
   "engines": {
     "node": ">=20"
