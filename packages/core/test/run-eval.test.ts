@@ -81,6 +81,34 @@ describe('runEval end-to-end (mock models, fixture site)', () => {
     }
   });
 
+  it('never labels grounding as llms.txt when the site has none', async () => {
+    const noLlms = await startFixtureSite({ llmsTxt: false });
+    try {
+      const r = await runEval({
+        url: `${noLlms.baseUrl}/docs/auth`,
+        targetModel: 'mock:default',
+        questionModel: 'mock:default',
+        judgeModel: 'mock:default',
+        maxQuestions: 4,
+        maxPages: 3,
+      });
+      expect(r.groundingSource).toBe('extracted-pages');
+
+      // The grounding label must reflect the real source, never a hardcoded llms.txt.
+      expect(renderMarkdown(r)).toContain('Grounded (extracted-pages)');
+      expect(renderHtml(r)).toContain('extracted-pages');
+
+      // No surface may mention llms.txt — except the warnings block, which
+      // legitimately reports that no llms.txt was found. Strip it, then assert.
+      const clean = { ...r, warnings: [] };
+      for (const out of [renderMarkdown(clean), renderHtml(clean), renderBadge(clean)]) {
+        expect(out).not.toContain('llms.txt');
+      }
+    } finally {
+      await noLlms.close();
+    }
+  });
+
   it('surfaces the underlying cause when question derivation fails', async () => {
     await expect(
       runEval({

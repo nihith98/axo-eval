@@ -101,17 +101,21 @@ export function parseArgs(argv: string[]): CliArgs | 'help' {
   return args;
 }
 
-function summarize(report: EvalReport, outDir: string): string {
+export function summarize(report: EvalReport, outDir: string): string {
   const { cold, grounded, delta } = report.scores;
   const deltaSigned = `${delta >= 0 ? '+' : ''}${Math.round(delta * 100)}%`;
+  const coldLabel = 'Cold (no context):';
+  const groundedLabel = `Grounded (${report.groundingSource}):`;
+  const deltaLabel = 'Grounding delta:';
+  const w = Math.max(coldLabel.length, groundedLabel.length, deltaLabel.length) + 1;
   return [
     '',
     `  Agent Answer Accuracy — ${report.site.title ?? report.site.url}`,
     `  target ${report.target.model} · grounding ${report.groundingSource}`,
     '',
-    `  Cold (no context):      ${formatPct(cold.accuracy)}   (${cold.correct}✓ ${cold.partial}~ ${cold.incorrect}✗, ${cold.hallucinations} hallucinations)`,
-    `  Grounded (llms.txt):    ${formatPct(grounded.accuracy)}   (${grounded.correct}✓ ${grounded.partial}~ ${grounded.incorrect}✗, ${grounded.hallucinations} hallucinations)`,
-    `  Grounding delta:        ${deltaSigned}`,
+    `  ${coldLabel.padEnd(w)}${formatPct(cold.accuracy)}   (${cold.correct}✓ ${cold.partial}~ ${cold.incorrect}✗, ${cold.hallucinations} hallucinations)`,
+    `  ${groundedLabel.padEnd(w)}${formatPct(grounded.accuracy)}   (${grounded.correct}✓ ${grounded.partial}~ ${grounded.incorrect}✗, ${grounded.hallucinations} hallucinations)`,
+    `  ${deltaLabel.padEnd(w)}${deltaSigned}`,
     '',
     `  Report written to ${outDir}${path.sep}report.html (+ report.json, badge.svg, summary.md)`,
     '',

@@ -17,7 +17,7 @@ export function renderMarkdown(report: EvalReport): string {
     `| Cold (no context) | **${formatPct(cold.accuracy)}** | ${cold.correct} | ${cold.partial} | ${cold.incorrect} | ${cold.hallucinations} |`,
   );
   lines.push(
-    `| Grounded (llms.txt) | **${formatPct(grounded.accuracy)}** | ${grounded.correct} | ${grounded.partial} | ${grounded.incorrect} | ${grounded.hallucinations} |`,
+    `| Grounded (${report.groundingSource}) | **${formatPct(grounded.accuracy)}** | ${grounded.correct} | ${grounded.partial} | ${grounded.incorrect} | ${grounded.hallucinations} |`,
   );
   lines.push('');
   lines.push(`**Grounding delta: ${signed(delta)}**`);

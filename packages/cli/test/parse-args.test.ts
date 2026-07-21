@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { parseArgs } from '../src/cli.js';
+import type { EvalReport } from '@axo/core';
+import { parseArgs, summarize } from '../src/cli.js';
+
+function fakeReport(groundingSource: EvalReport['groundingSource']): EvalReport {
+  const cond = { accuracy: 0.5, correct: 1, partial: 0, incorrect: 1, hallucinations: 0, graded: 2 };
+  return {
+    schemaVersion: 1,
+    site: { url: 'https://docs.example.com', title: 'Example' },
+    generatedAt: new Date().toISOString(),
+    target: { model: 'mock:default' },
+    groundingSource,
+    scores: { cold: cond, grounded: { ...cond, accuracy: 0.75, correct: 2, incorrect: 0 }, delta: 0.25 },
+    questions: [],
+    warnings: [],
+    config: { maxQuestions: 4, maxPages: 3, questionModel: 'mock:default', judgeModel: 'mock:default' },
+  };
+}
 
 describe('parseArgs', () => {
   it('parses the run size and chunking flags', () => {
@@ -39,5 +55,17 @@ describe('parseArgs', () => {
 
   it('rejects unknown options', () => {
     expect(() => parseArgs(['run', 'https://docs.example.com', '--chunks'])).toThrow(/Unknown option/);
+  });
+});
+
+describe('summarize', () => {
+  it('labels the grounded line with the actual source, not a hardcoded llms.txt', () => {
+    expect(summarize(fakeReport('extracted-pages'), './out')).toContain('Grounded (extracted-pages):');
+    expect(summarize(fakeReport('llms-full.txt'), './out')).toContain('Grounded (llms-full.txt):');
+  });
+
+  it('never prints llms.txt when the site had none', () => {
+    expect(summarize(fakeReport('extracted-pages'), './out')).not.toContain('llms.txt');
+    expect(summarize(fakeReport('none'), './out')).not.toContain('llms.txt');
   });
 });
