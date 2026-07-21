@@ -86,6 +86,12 @@ export interface EvalConfig {
   maxChunksPerPage?: number;
   /** Minimum source-quote length; shorter quotes are unjudgeable stubs. */
   minQuoteChars?: number;
+  /** Reject candidate chunks with fewer than this many words (nav/boilerplate scraps). */
+  minChunkWords?: number;
+  /** Reject candidate chunks whose text is more than this fraction link/label lines (0..1). */
+  maxLinkTextRatio?: number;
+  /** Reject a chunk more similar than this (Jaccard, 0..1) to an already-kept chunk. */
+  chunkSimilarityThreshold?: number;
 }
 
 export interface ProgressEvent {
@@ -133,4 +139,7 @@ export const DEFAULTS = {
   maxChunks: 24,
   maxChunksPerPage: 3,
   minQuoteChars: 40,
+  minChunkWords: 12,
+  maxLinkTextRatio: 0.4,
+  chunkSimilarityThreshold: 0.8,
 } as const;

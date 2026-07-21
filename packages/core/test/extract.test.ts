@@ -27,6 +27,46 @@ describe('htmlToText', () => {
   it('decodes entities', () => {
     expect(htmlToText('<p>a &amp; b &lt;c&gt; &#65;</p>')).toBe('a & b <c> A');
   });
+
+  it('returns only the real paragraph from a page that is mostly chrome', () => {
+    // ~80% navigation/boilerplate (skip link, header+nav, search widget, cookie
+    // banner, sidebar, footer), one real paragraph in <main>. Mirrors what a
+    // live run against pypi.org hit: questions anchored to "Skip to main content"
+    // and truncated search-help text instead of documentation prose.
+    const paragraph =
+      'The default rate limit is 120 requests per minute per project, and exceeding it returns HTTP 429 with a Retry-After header measured in seconds.';
+    const html = `<!doctype html><html><head><title>Acme Docs</title></head><body>
+      <a class="skip-link" href="#main">Skip to main content</a>
+      <header class="site-header">
+        <div class="navbar"><nav><ul>
+          <li><a href="/">Home</a></li><li><a href="/pricing">Pricing</a></li>
+          <li><a href="/docs">Docs</a></li><li><a href="/blog">Blog</a></li>
+          <li><a href="/about">About</a></li><li><a href="/contact">Contact</a></li>
+        </ul></nav></div>
+        <form role="search">
+          <input type="search" placeholder="Search PyPI">
+          <button type="submit">Search</button>
+          <div class="search-help">Press / to focus, use arrow keys to choose, Enter to select, learn more</div>
+        </form>
+      </header>
+      <div class="cookie-consent">This site uses cookies to ensure you get the best experience. Accept Reject</div>
+      <main id="main"><article>
+        <p>${paragraph}</p>
+      </article></main>
+      <aside class="sidebar"><nav><a href="/x">Related</a><a href="/y">See also</a><a href="/z">More</a></nav></aside>
+      <footer class="site-footer">Copyright 2026 Acme. Switch to desktop version. Terms Privacy Status</footer>
+    </body></html>`;
+
+    const text = htmlToText(html);
+    // Only the paragraph survives (normalize whitespace for a stable equality).
+    expect(text.replace(/\s+/g, ' ').trim()).toBe(paragraph);
+    for (const junk of [
+      'Skip', 'Home', 'Pricing', 'Blog', 'arrow keys', 'learn more',
+      'cookies', 'Related', 'See also', 'Copyright', 'Switch to desktop',
+    ]) {
+      expect(text).not.toContain(junk);
+    }
+  });
 });
 
 describe('extractTitle', () => {

@@ -57,6 +57,9 @@ export async function runEval(config: EvalConfig, onProgress?: ProgressCallback)
     maxChunks: config.maxChunks,
     maxChunksPerPage: config.maxChunksPerPage,
     minQuoteChars: config.minQuoteChars,
+    minChunkWords: config.minChunkWords,
+    maxLinkTextRatio: config.maxLinkTextRatio,
+    chunkSimilarityThreshold: config.chunkSimilarityThreshold,
   });
   if (questions.length === 0) {
     // Surface the collected cause(s) — a bare message here made real

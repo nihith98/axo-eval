@@ -10,12 +10,18 @@ const stubClient = (response: string): LlmClient => ({
   complete: async () => response,
 });
 
+// Distinct, low-overlap sentences: within-page chunks stay dissimilar (so they
+// aren't flagged as near-duplicates) while carrying real words and punctuation.
+const sentence = (tag: string, i: number) =>
+  `${tag}alpha${i} ${tag}bravo${i} ${tag}charlie${i} ${tag}delta${i} ${tag}echo${i} ${tag}foxtrot${i} covers ${tag}golf${i} ${tag}hotel${i} clearly.`;
+const prose = (tag: string, n: number) => Array.from({ length: n }, (_, i) => sentence(tag, i)).join(' ');
+
 describe('chunkPages', () => {
   it('interleaves chunks across pages instead of letting one page fill the budget', () => {
     const pages = [
-      page('https://e.com/huge', 'A'.repeat(80_000)),
-      page('https://e.com/b', 'B'.repeat(3_000)),
-      page('https://e.com/c', 'C'.repeat(1_000)),
+      page('https://e.com/huge', prose('huge', 200)),
+      page('https://e.com/b', prose('bee', 40)),
+      page('https://e.com/c', prose('cee', 20)),
     ];
     const chunks = chunkPages(pages);
     const urls = new Set(chunks.map((c) => c.url));
@@ -25,29 +31,72 @@ describe('chunkPages', () => {
   });
 
   it('caps chunks per page', () => {
-    const pages = [page('https://e.com/huge', 'A'.repeat(80_000)), page('https://e.com/b', 'B'.repeat(3_000))];
+    const pages = [page('https://e.com/huge', prose('huge', 200)), page('https://e.com/b', prose('bee', 40))];
     const chunks = chunkPages(pages);
     const hugeCount = chunks.filter((c) => c.url === 'https://e.com/huge').length;
     expect(hugeCount).toBeLessThanOrEqual(3);
   });
 
   it('honors custom chunking options', () => {
-    // Distinct content per 1000-char chunk so the dedupe doesn't collapse them.
-    const distinct = (seed: string) =>
-      Array.from({ length: 5 }, (_, i) => String.fromCharCode(seed.charCodeAt(0) + i).repeat(1000)).join('');
-    const chunks = chunkPages([page('https://e.com/a', distinct('A'))], { chunkSize: 1000, maxChunksPerPage: 5 });
-    expect(chunks).toHaveLength(5);
-    expect(chunks[0].text).toHaveLength(1000);
+    const chunks = chunkPages([page('https://e.com/a', prose('aa', 120))], { chunkSize: 800, maxChunksPerPage: 5 });
+    expect(chunks).toHaveLength(5); // capped per page
     // Total budget override caps the output.
     const capped = chunkPages(
-      [page('https://e.com/a', distinct('A')), page('https://e.com/b', distinct('G'))],
-      { chunkSize: 1000, maxChunksPerPage: 5, maxChunks: 4 },
+      [page('https://e.com/a', prose('aa', 120)), page('https://e.com/b', prose('bb', 120))],
+      { chunkSize: 800, maxChunksPerPage: 5, maxChunks: 4 },
     );
     expect(capped).toHaveLength(4);
   });
 
-  it('drops chunks whose text duplicates an earlier chunk', () => {
-    // Same content served under two URLs (mirrored/duplicate pages).
+  it('never cuts a chunk mid-word or mid-sentence', () => {
+    // Distinct-vocabulary sentences so the dup gate doesn't collapse them.
+    const text = Array.from({ length: 12 }, (_, i) => sentence('mid', i)).join(' ');
+    // chunkSize sits between one sentence and two, so each chunk is a whole sentence.
+    const chunks = chunkPages([page('https://e.com/p', text)], {
+      chunkSize: 130,
+      maxChunksPerPage: 20,
+      minChunkWords: 3,
+    });
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const c of chunks) {
+      expect(c.text.trim()).toMatch(/[.!?]$/); // ends at a sentence boundary
+      for (const w of c.text.trim().split(/\s+/)) expect(text).toContain(w); // no partial words
+    }
+    // Chunks reconstruct the source exactly — nothing lost or split.
+    expect(chunks.map((c) => c.text.trim()).join(' ').replace(/\s+/g, ' ')).toBe(text);
+  });
+
+  it('rejects chunks under the minimum word count', () => {
+    const chunks = chunkPages(
+      [page('https://e.com/tiny', 'Too short here.'), page('https://e.com/full', prose('full', 30))],
+      { minChunkWords: 8 },
+    );
+    expect(chunks.some((c) => c.url === 'https://e.com/tiny')).toBe(false);
+    expect(chunks.some((c) => c.url === 'https://e.com/full')).toBe(true);
+  });
+
+  it('rejects chunks that are mostly link/label text', () => {
+    const menu = ['- Home', '- Pricing', '- Docs', '- Blog', '- About', '- Contact', '- Login', '- Careers'].join('\n');
+    const chunks = chunkPages(
+      [page('https://e.com/menu', menu), page('https://e.com/real', prose('real', 30))],
+      { minChunkWords: 3 }, // pass the word gate so link-ratio is what rejects it
+    );
+    expect(chunks.some((c) => c.url === 'https://e.com/menu')).toBe(false);
+    expect(chunks.some((c) => c.url === 'https://e.com/real')).toBe(true);
+  });
+
+  it('rejects near-duplicate chunks above the similarity threshold', () => {
+    const base = prose('dup', 20); // small enough to be a single chunk
+    const nearDup = base.replace('dupalpha0', 'dupalphaZERO'); // one token differs
+    const chunks = chunkPages([page('https://e.com/a', base), page('https://e.com/b', nearDup)]);
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0].url).toBe('https://e.com/a');
+    // A genuinely different page is still kept.
+    const withDifferent = chunkPages([page('https://e.com/a', base), page('https://e.com/c', prose('other', 20))]);
+    expect(new Set(withDifferent.map((c) => c.url)).size).toBe(2);
+  });
+
+  it('drops exact-duplicate content served under two URLs', () => {
     const text = `Identical marketing banner. ${'Fraud prevention platform overview. '.repeat(30)}`;
     const pages = [page('https://e.com/', text), page('https://e.com/index.html', text)];
     const chunks = chunkPages(pages);
