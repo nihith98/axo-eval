@@ -68,23 +68,56 @@ export function defaultModelFor(role: ModelRole): string {
 }
 
 /**
- * Tolerant JSON extractor for LLM output: strips code fences and scans for
- * the first '{' or '[' before parsing.
+ * From `start` (a '{' or '['), return the balanced substring through its
+ * matching close bracket, or null if unbalanced. String contents and escapes
+ * are skipped so brackets/quotes inside JSON strings don't throw off the depth.
+ */
+function balancedSlice(s: string, start: number): string | null {
+  const open = s[start];
+  const close = open === '{' ? '}' : ']';
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === open) depth++;
+    else if (ch === close && --depth === 0) return s.slice(start, i + 1);
+  }
+  return null;
+}
+
+/**
+ * Tolerant JSON extractor for LLM output. Strips code fences, then scans for
+ * the first '{'/'[' whose balanced span actually parses as JSON — skipping
+ * bracket-shaped prose (e.g. a stray "[Dashboard]" markdown label before the
+ * real payload) that naive first-bracket…last-bracket slicing would choke on.
+ * Small local models routinely wrap their JSON in explanatory text.
  */
 export function extractJson<T>(text: string): T {
   let cleaned = text.trim();
   const fence = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/);
   if (fence) cleaned = fence[1].trim();
-  const objStart = cleaned.indexOf('{');
-  const arrStart = cleaned.indexOf('[');
-  let start = -1;
-  if (objStart === -1) start = arrStart;
-  else if (arrStart === -1) start = objStart;
-  else start = Math.min(objStart, arrStart);
-  if (start === -1) throw new Error('No JSON found in LLM output');
-  const open = cleaned[start];
-  const close = open === '{' ? '}' : ']';
-  const end = cleaned.lastIndexOf(close);
-  if (end === -1 || end <= start) throw new Error('Unterminated JSON in LLM output');
-  return JSON.parse(cleaned.slice(start, end + 1)) as T;
+  let sawBracket = false;
+  for (let i = 0; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (ch !== '{' && ch !== '[') continue;
+    sawBracket = true;
+    const candidate = balancedSlice(cleaned, i);
+    if (!candidate) continue;
+    try {
+      return JSON.parse(candidate) as T;
+    } catch {
+      // Bracket-shaped prose, not JSON — keep scanning for the real payload.
+    }
+  }
+  throw new Error(
+    sawBracket ? 'No parseable JSON found in LLM output' : 'No JSON found in LLM output',
+  );
 }
