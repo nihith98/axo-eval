@@ -4,6 +4,9 @@ import { serve } from '@hono/node-server';
 import { runEval, renderHtml, type EvalReport, type ProgressEvent } from '@axo/core';
 import { PAGE_HTML } from './page.js';
 
+// Guardrails for the public hosted playground. Set either to <= 0 to disable
+// it entirely — useful for local / self-hosted runs against a free endpoint
+// (e.g. a local Ollama) where per-IP abuse control serves no purpose.
 const MAX_CONCURRENT_RUNS = Number(process.env.MAX_CONCURRENT_RUNS ?? 2);
 const RATE_LIMIT_PER_HOUR = Number(process.env.RATE_LIMIT_PER_HOUR ?? 3);
 
@@ -12,6 +15,7 @@ let activeRuns = 0;
 const ipCounts = new Map<string, { count: number; windowStart: number }>();
 
 function rateLimited(ip: string): boolean {
+  if (RATE_LIMIT_PER_HOUR <= 0) return false; // disabled
   const now = Date.now();
   const entry = ipCounts.get(ip);
   if (!entry || now - entry.windowStart > 3_600_000) {
@@ -52,7 +56,7 @@ app.post('/api/run', async (c) => {
   if (!body.mock && rateLimited(ip)) {
     return c.text('Rate limit reached — try again later or use the CLI.', 429);
   }
-  if (activeRuns >= MAX_CONCURRENT_RUNS) {
+  if (MAX_CONCURRENT_RUNS > 0 && activeRuns >= MAX_CONCURRENT_RUNS) {
     return c.text('Playground is busy — try again in a minute.', 503);
   }
 
