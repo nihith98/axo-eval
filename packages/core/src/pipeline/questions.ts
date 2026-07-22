@@ -185,10 +185,13 @@ export async function deriveQuestions(
 
   const prompt = questionPrompt(chunksBlock, maxQuestions);
 
+  // On retry, append a corrective instruction — a model that wrapped its JSON
+  // in prose once will do it again given the identical prompt.
+  const JSON_ONLY = '\n\nIMPORTANT: Respond with ONLY the JSON array. No prose, no markdown fences, no explanation before or after.';
   let raw: RawQuestion[] = [];
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const output = await client.complete({ prompt, maxTokens: 4096 });
+      const output = await client.complete({ prompt: attempt === 0 ? prompt : prompt + JSON_ONLY, maxTokens: 4096 });
       raw = extractJson<RawQuestion[]>(output);
       break;
     } catch (err) {
