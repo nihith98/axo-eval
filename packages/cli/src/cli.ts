@@ -28,6 +28,16 @@ Options:
   --max-chunks <n>        Total chunk budget across all pages (default 24)
   --chunks-per-page <n>   Max chunks taken from one page (default 3)
   --min-quote-chars <n>   Min source-quote length, shorter are dropped (default 40)
+  --ctx <tokens>          Target endpoint context window; budgets every prompt to
+                          fit it (essential for small local models, e.g. 4096)
+  --target-temperature <t>   Sampling temperature for the model under test
+                             (default: provider default — what real users get)
+  --judge-temperature <t>    Judge temperature (default 0, deterministic)
+  --question-temperature <t> Question-derivation temperature (default 0)
+  --seed <n>              Sampling seed for reproducible runs (all roles)
+  --preset <name>         Apply a bundle of settings. Presets:
+                            local-small  tuned for a ~4k-context local model
+                                         (Ollama gemma etc.); explicit flags win
   --out <dir>             Output directory (default ./axo-eval-report)
   --min-score <0-100>     Exit non-zero if grounded accuracy is below this
   --mock                  Use the deterministic mock model — no LLM calls, no API keys
@@ -46,8 +56,22 @@ Environment (open standard — works with any OpenAI-compatible endpoint):
 Examples:
   LLM_MODEL=gpt-4.1 LLM_API_KEY=sk-... axo-eval run https://docs.example.com
   axo-eval run https://docs.example.com --base-url http://localhost:11434/v1 --target llama3.1
+  axo-eval run https://docs.example.com --base-url http://localhost:11434/v1 --target gemma:4b --preset local-small
   axo-eval run https://docs.example.com --mock --out ./demo
 `;
+
+/** Named flag bundles. Explicit flags always override a preset's value. */
+const PRESETS: Record<string, Partial<CliArgs>> = {
+  'local-small': {
+    questions: 6,
+    pages: 10,
+    chunkSize: 800,
+    maxChunks: 5,
+    chunksPerPage: 1,
+    groundingChars: 3000,
+    contextTokens: 4096,
+  },
+};
 
 interface CliArgs {
   url: string;
@@ -62,6 +86,11 @@ interface CliArgs {
   maxChunks?: number;
   chunksPerPage?: number;
   minQuoteChars?: number;
+  contextTokens?: number;
+  targetTemperature?: number;
+  judgeTemperature?: number;
+  questionTemperature?: number;
+  seed?: number;
   out: string;
   minScore?: number;
   mock: boolean;
@@ -74,6 +103,21 @@ export function parseArgs(argv: string[]): CliArgs | 'help' {
   if (command !== 'run') throw new Error(`Unknown command: ${command}\n\n${HELP}`);
 
   const args: CliArgs = { url: '', out: './axo-eval-report', mock: false, json: false };
+
+  // First pass: apply a preset's defaults so explicit flags below override them,
+  // regardless of flag order on the command line.
+  const presetIdx = rest.indexOf('--preset');
+  if (presetIdx !== -1) {
+    const name = rest[presetIdx + 1];
+    const preset = name ? PRESETS[name] : undefined;
+    if (!preset) {
+      throw new Error(
+        `Unknown preset: ${name ?? '(missing)'}. Known presets: ${Object.keys(PRESETS).join(', ')}\n\n${HELP}`,
+      );
+    }
+    Object.assign(args, preset);
+  }
+
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     const next = () => {
@@ -81,7 +125,8 @@ export function parseArgs(argv: string[]): CliArgs | 'help' {
       if (v === undefined) throw new Error(`Missing value for ${a}`);
       return v;
     };
-    if (a === '--target') args.target = next();
+    if (a === '--preset') next(); // already applied in the first pass
+    else if (a === '--target') args.target = next();
     else if (a === '--judge') args.judge = next();
     else if (a === '--question-model') args.questionModel = next();
     else if (a === '--base-url') args.baseUrl = next();
@@ -92,6 +137,11 @@ export function parseArgs(argv: string[]): CliArgs | 'help' {
     else if (a === '--max-chunks') args.maxChunks = Number(next());
     else if (a === '--chunks-per-page') args.chunksPerPage = Number(next());
     else if (a === '--min-quote-chars') args.minQuoteChars = Number(next());
+    else if (a === '--ctx') args.contextTokens = Number(next());
+    else if (a === '--target-temperature') args.targetTemperature = Number(next());
+    else if (a === '--judge-temperature') args.judgeTemperature = Number(next());
+    else if (a === '--question-temperature') args.questionTemperature = Number(next());
+    else if (a === '--seed') args.seed = Number(next());
     else if (a === '--out') args.out = next();
     else if (a === '--min-score') args.minScore = Number(next());
     else if (a === '--mock') args.mock = true;
@@ -152,6 +202,11 @@ export async function main(argv: string[]): Promise<void> {
     maxChunks: parsed.maxChunks,
     maxChunksPerPage: parsed.chunksPerPage,
     minQuoteChars: parsed.minQuoteChars,
+    contextTokens: parsed.contextTokens,
+    targetTemperature: parsed.targetTemperature,
+    judgeTemperature: parsed.judgeTemperature,
+    questionTemperature: parsed.questionTemperature,
+    seed: parsed.seed,
   };
 
   const outDir = path.resolve(parsed.out);

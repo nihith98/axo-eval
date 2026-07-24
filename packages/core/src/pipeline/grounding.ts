@@ -1,3 +1,4 @@
+import { groundingBudgetChars } from './budget.js';
 import type { DerivedQuestion, GroundingMode, IngestResult } from '../types.js';
 
 export interface GroundingPlan {
@@ -44,10 +45,16 @@ export function planGrounding(
   questions: DerivedQuestion[],
   maxGroundingChars: number,
   warnings: string[],
+  contextTokens?: number,
 ): GroundingPlan {
   if (questions.length === 0 || ingested.groundingSource === 'none') {
     return { mode: 'none', perQuestion: questions.map(() => '') };
   }
+
+  // Cap the grounding at what the model's window can actually hold (D13): a 60k
+  // char doc dwarfs a 4096-token window, so the grounded prompt overflows and
+  // the model returns empty. When a window is known, this is the real cap.
+  const budget = groundingBudgetChars(maxGroundingChars, contextTokens);
 
   // The curated llms-full.txt is authoritative content — use it whole when it
   // fits. Every other source (llms.txt index, extracted pages) grounds in the
@@ -57,7 +64,7 @@ export function planGrounding(
       ? ingested.groundingDoc
       : concatPages(ingested.pages);
 
-  if (fullContent.length > 0 && fullContent.length <= maxGroundingChars) {
+  if (fullContent.length > 0 && fullContent.length <= budget) {
     return { mode: 'full-context', perQuestion: questions.map(() => fullContent) };
   }
 
@@ -66,13 +73,17 @@ export function planGrounding(
   let truncated = 0;
   const perQuestion = questions.map((q) => {
     const page = pageByUrl.get(q.sourceUrl) ?? q.sourceContext ?? q.sourcePassage;
-    const windowed = windowAround(page, q.sourcePassage, maxGroundingChars);
+    const windowed = windowAround(page, q.sourcePassage, budget);
     if (windowed.length < page.length) truncated++;
     return windowed;
   });
   if (truncated > 0) {
+    const capNote =
+      budget < maxGroundingChars
+        ? `${budget} chars (capped to fit the ${contextTokens}-token window)`
+        : `${maxGroundingChars} chars`;
     warnings.push(
-      `Grounding exceeded ${maxGroundingChars} chars; used navigated retrieval — ` +
+      `Grounding exceeded ${capNote}; used navigated retrieval — ` +
         `each question grounded in its source page, windowed around the answer.`,
     );
   }

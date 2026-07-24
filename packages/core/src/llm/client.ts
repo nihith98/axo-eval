@@ -3,6 +3,14 @@ export interface CompleteParams {
   prompt: string;
   maxTokens?: number;
   /**
+   * Sampling temperature (D11). Sent verbatim when defined — including 0, which
+   * the judge and question roles use for deterministic output. Left unset means
+   * the provider default (what a real user of the target model experiences).
+   */
+  temperature?: number;
+  /** Sampling seed for reproducible runs (D11); sent when the endpoint supports it. */
+  seed?: number;
+  /**
    * Request a JSON-constrained response via the OpenAI-standard
    * `response_format`. Endpoints that support it (OpenAI, Ollama, vLLM,
    * LiteLLM, …) will only emit valid JSON; endpoints that reject the field are
@@ -100,6 +108,40 @@ function balancedSlice(s: string, start: number): string | null {
   return null;
 }
 
+/** Strip a surrounding ```json code fence, if present. */
+function stripFence(text: string): string {
+  const cleaned = text.trim();
+  const fence = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/);
+  return fence ? fence[1].trim() : cleaned;
+}
+
+/**
+ * Repair smart quotes that a small model emitted where a JSON *delimiter* was
+ * required — a curly quote closing a string (`…fees?”,`) or opening one
+ * (`: “value`). Only quotes adjacent to a structural character (`:,{}[]`) are
+ * touched, so curly quotes inside string *content* (`He said “hi”`) are left
+ * alone. Blanket replacement would corrupt that legitimate content (D8).
+ */
+export function repairJsonDelimiters(text: string): string {
+  return text
+    .replace(/”(\s*[,}\]:])/g, '"$1') // closing curly quote before a delimiter
+    .replace(/([:,[{]\s*)“/g, '$1"'); // opening curly quote after a delimiter
+}
+
+function tryParse<T>(candidate: string): T | undefined {
+  try {
+    return JSON.parse(candidate) as T;
+  } catch {
+    const repaired = repairJsonDelimiters(candidate);
+    if (repaired === candidate) return undefined;
+    try {
+      return JSON.parse(repaired) as T;
+    } catch {
+      return undefined;
+    }
+  }
+}
+
 /**
  * Tolerant JSON extractor for LLM output. Strips code fences, then scans for
  * the first '{'/'[' whose balanced span actually parses as JSON — skipping
@@ -108,9 +150,7 @@ function balancedSlice(s: string, start: number): string | null {
  * Small local models routinely wrap their JSON in explanatory text.
  */
 export function extractJson<T>(text: string): T {
-  let cleaned = text.trim();
-  const fence = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (fence) cleaned = fence[1].trim();
+  const cleaned = stripFence(text);
   let sawBracket = false;
   for (let i = 0; i < cleaned.length; i++) {
     const ch = cleaned[i];
@@ -118,13 +158,41 @@ export function extractJson<T>(text: string): T {
     sawBracket = true;
     const candidate = balancedSlice(cleaned, i);
     if (!candidate) continue;
-    try {
-      return JSON.parse(candidate) as T;
-    } catch {
-      // Bracket-shaped prose, not JSON — keep scanning for the real payload.
-    }
+    const parsed = tryParse<T>(candidate);
+    if (parsed !== undefined) return parsed;
+    // Bracket-shaped prose, not JSON — keep scanning for the real payload.
   }
   throw new Error(
     sawBracket ? 'No parseable JSON found in LLM output' : 'No JSON found in LLM output',
   );
+}
+
+/**
+ * Harvest *every* top-level balanced `{…}` object that parses, in order — the
+ * salvage path for malformed arrays (D8). Where `extractJson` returns only the
+ * first JSON value, this recovers all the complete objects when a small model
+ * concatenated arrays (`[{…}]\n,{…}]`), truncated one mid-generation, or
+ * corrupted a single object with a smart quote — none of which should sink the
+ * whole batch. A candidate that fails to parse is retried with delimiter repair
+ * and otherwise skipped, so one bad object costs only itself. Objects nested
+ * inside an array are recovered; a wrapper object is returned whole (the caller
+ * unwraps its array-valued property).
+ */
+export function extractJsonObjects<T = unknown>(text: string): T[] {
+  // Repair delimiter smart quotes up front: an unrepaired `”` leaves a string
+  // unterminated, so the balanced scan can't even find the object's boundary.
+  // The repair is delimiter-targeted, so curly quotes in content are untouched.
+  const cleaned = repairJsonDelimiters(stripFence(text));
+  const out: T[] = [];
+  for (let i = 0; i < cleaned.length; i++) {
+    if (cleaned[i] !== '{') continue;
+    const candidate = balancedSlice(cleaned, i);
+    if (!candidate) continue;
+    const parsed = tryParse<T>(candidate);
+    if (parsed !== undefined) {
+      out.push(parsed);
+      i += candidate.length - 1; // skip past the object we just consumed
+    }
+  }
+  return out;
 }

@@ -36,4 +36,15 @@ describe('scoreCondition', () => {
   it('returns 0 accuracy when nothing was graded', () => {
     expect(scoreCondition([]).accuracy).toBe(0);
   });
+
+  it('excludes unanswerable answers from the denominator and counts them (D10)', () => {
+    const score = scoreCondition([
+      a('correct'),
+      { text: 'x', unanswerable: true },
+      a('incorrect'),
+    ]);
+    expect(score.graded).toBe(2); // the unanswerable one is not scored
+    expect(score.accuracy).toBe(0.5);
+    expect(score.unanswerable).toBe(1);
+  });
 });

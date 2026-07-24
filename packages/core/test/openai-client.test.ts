@@ -69,3 +69,21 @@ describe('OpenAiCompatClient response_format (json mode)', () => {
     await expect(client.complete({ prompt: 'hi', jsonMode: true })).rejects.toThrow(/500/);
   });
 });
+
+describe('OpenAiCompatClient temperature/seed (D11)', () => {
+  it('sends temperature and seed when provided — including temperature 0', async () => {
+    const client = await localClient();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(okResponse('{}'));
+    await client.complete({ prompt: 'hi', temperature: 0, seed: 7 });
+    expect(bodyOf(fetchSpy.mock.calls[0])).toMatchObject({ temperature: 0, seed: 7 });
+  });
+
+  it('omits temperature and seed when not provided (provider default)', async () => {
+    const client = await localClient();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(okResponse('{}'));
+    await client.complete({ prompt: 'hi' });
+    const body = bodyOf(fetchSpy.mock.calls[0]);
+    expect(body).not.toHaveProperty('temperature');
+    expect(body).not.toHaveProperty('seed');
+  });
+});
