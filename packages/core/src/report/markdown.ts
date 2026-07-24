@@ -9,7 +9,9 @@ export function renderMarkdown(report: EvalReport): string {
   const lines: string[] = [];
   lines.push(`## Agent Answer Accuracy — ${report.site.title ?? report.site.url}`);
   lines.push('');
-  lines.push(`Target model: \`${report.target.model}\` · Grounding: \`${report.groundingSource}\``);
+  lines.push(
+    `Target model: \`${report.target.model}\` · Grounding: \`${report.groundingSource}\` (${report.groundingMode})`,
+  );
   lines.push('');
   lines.push('| Condition | Accuracy | Correct | Partial | Incorrect | Hallucinations |');
   lines.push('|---|---|---|---|---|---|');

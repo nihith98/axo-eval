@@ -114,7 +114,7 @@ export function renderHtml(report: EvalReport): string {
   <div class="meta">
     <a href="${esc(report.site.url)}">${esc(site)}</a> ·
     target <code>${esc(report.target.model)}</code> ·
-    grounding <code>${esc(report.groundingSource)}</code> ·
+    grounding <code>${esc(report.groundingSource)}</code> <code>${esc(report.groundingMode)}</code> ·
     ${esc(new Date(report.generatedAt).toUTCString())}
   </div>
 

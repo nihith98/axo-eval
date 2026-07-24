@@ -8,16 +8,18 @@ export interface DualAnswers {
 }
 
 /**
- * Ask each question twice: cold (no context) and grounded (docs in the
- * system prompt). Individual failures degrade to answer.error.
+ * Ask each question twice: cold (no context) and grounded (docs in the system
+ * prompt). Grounding is supplied per question (`groundingDocs[i]`) so each
+ * question can be grounded in the specific page its answer lives on (D6) rather
+ * than one shared, arbitrarily-truncated blob. Individual failures degrade to
+ * answer.error.
  */
 export async function runDualConditions(
   target: LlmClient,
   questions: DerivedQuestion[],
-  groundingDoc: string,
+  groundingDocs: string[],
   onProgress?: ProgressCallback,
 ): Promise<DualAnswers[]> {
-  const groundedSys = groundedSystem(groundingDoc);
   const results: DualAnswers[] = [];
 
   for (const [i, q] of questions.entries()) {
@@ -27,6 +29,7 @@ export async function runDualConditions(
       current: i + 1,
       total: questions.length,
     });
+    const groundedSys = groundedSystem(groundingDocs[i] ?? '');
     const [cold, grounded] = await Promise.all([
       ask(target, COLD_SYSTEM, q.question),
       ask(target, groundedSys, q.question),

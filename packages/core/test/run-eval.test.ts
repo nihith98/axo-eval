@@ -29,6 +29,9 @@ describe('runEval end-to-end (mock models, fixture site)', () => {
   it('produces a complete schema-v1 report', () => {
     expect(report.schemaVersion).toBe(1);
     expect(report.groundingSource).toBe('llms.txt');
+    // D6: grounding never stuffs the llms.txt index; the small fixture's real
+    // page content fits whole, so every question sees it (full-context).
+    expect(report.groundingMode).toBe('full-context');
     expect(report.questions.length).toBeGreaterThan(0);
     expect(report.questions.length).toBeLessThanOrEqual(6);
     for (const q of report.questions) {

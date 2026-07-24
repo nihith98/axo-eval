@@ -7,6 +7,19 @@ export type GroundingSource =
   | 'extracted-pages'
   | 'none';
 
+/**
+ * How grounding content was assembled for the grounded condition:
+ *  - 'full-context'       — the whole content doc fit the budget; every question
+ *                           saw all of it (what pasting small docs does).
+ *  - 'navigated-retrieval'— the content exceeded the budget, so each question was
+ *                           grounded in the specific page its answer lives on
+ *                           (what a docs agent does: index → pick page → read it).
+ *  - 'none'               — no grounding available.
+ * The llms.txt link *index* is never used as grounding content (D6): it is a map,
+ * not the docs, and grounding the model in it suppressed what it knew.
+ */
+export type GroundingMode = 'full-context' | 'navigated-retrieval' | 'none';
+
 export interface AnswerResult {
   text: string;
   verdict?: Verdict;
@@ -47,6 +60,8 @@ export interface EvalReport {
   generatedAt: string;
   target: { model: string };
   groundingSource: GroundingSource;
+  /** How the grounded condition's context was assembled (D6). Additive to schema v1. */
+  groundingMode: GroundingMode;
   scores: {
     cold: ConditionScore;
     grounded: ConditionScore;
@@ -116,6 +131,32 @@ export interface IngestedPage {
   url: string;
   title?: string;
   text: string;
+}
+
+/**
+ * Optional audit sink. `runEval` fills this in-place as it goes, so a caller
+ * that passes one can persist exactly what the question-derivation model was
+ * fed and what it returned — verbatim — for inspection. Populated even when the
+ * run hard-fails (e.g. "no usable questions"), which is precisely when the raw
+ * output matters most. Not part of the EvalReport contract.
+ */
+export interface EvalAudit {
+  url?: string;
+  questionModel?: string;
+  generatedAt?: string;
+  /** Chunks fed to the question model (the derivation input). */
+  chunks?: { url: string; text: string }[];
+  /** The exact derivation prompt sent to the model. */
+  derivationPrompt?: string;
+  /** Verbatim LLM completion(s), one entry per attempt (captured pre-parse). */
+  derivationRawOutputs?: string[];
+  /** How many items the model's JSON parsed into (before quality filtering). */
+  parsedItemCount?: number;
+  /** Questions that survived derivation + filtering. */
+  derivedQuestions?: DerivedQuestion[];
+  warnings?: string[];
+  /** Set by the caller when the run threw. */
+  error?: string;
 }
 
 export interface IngestResult {
