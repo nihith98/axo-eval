@@ -27,6 +27,12 @@ export interface AnswerResult {
   explanation?: string;
   /** Set when the answer or its grading failed; excluded from scoring. */
   error?: string;
+  /**
+   * The judge found the source excerpt does not actually answer the question
+   * (D10) — a derivation-quality problem, not a model mistake. Excluded from
+   * scoring so a bad question can't count against the model.
+   */
+  unanswerable?: boolean;
 }
 
 export interface QuestionResult {
@@ -48,6 +54,8 @@ export interface ConditionScore {
   hallucinations: number;
   /** answers that were successfully graded (denominator) */
   graded: number;
+  /** answers the judge flagged as unanswerable from the excerpt (D10); not scored */
+  unanswerable?: number;
 }
 
 /**
@@ -93,6 +101,21 @@ export interface EvalConfig {
   maxPages?: number;
   /** Cap on grounding doc size passed to the model, in characters. */
   maxGroundingChars?: number;
+  /**
+   * Target endpoint's context window in tokens (D9). When set, every LLM
+   * prompt is budgeted to fit — derivation chunks are trimmed and completion
+   * `max_tokens` is sized so prompt + output coexist. Essential for small local
+   * models (e.g. Ollama gemma at 4096); leave unset for large hosted windows.
+   */
+  contextTokens?: number;
+  /** Sampling temperature for the target model (D11); unset = provider default. */
+  targetTemperature?: number;
+  /** Sampling temperature for question derivation (D11); defaults to 0. */
+  questionTemperature?: number;
+  /** Sampling temperature for the judge (D11); defaults to 0. */
+  judgeTemperature?: number;
+  /** Sampling seed for reproducible runs (D11), applied to every role. */
+  seed?: number;
   /** Question-derivation chunk size in characters. */
   chunkSize?: number;
   /** Total chunk budget across all pages. */

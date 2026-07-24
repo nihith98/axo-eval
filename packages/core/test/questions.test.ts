@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { chunkPages, deriveQuestions } from '../src/pipeline/questions.js';
+import { chunkPages, deriveQuestions, productNameFromHost, productNameFromTitle, qualifyQuestion } from '../src/pipeline/questions.js';
+import { questionPrompt } from '../src/pipeline/prompts.js';
 import type { LlmClient } from '../src/llm/client.js';
 import type { EvalAudit, IngestedPage } from '../src/types.js';
 
@@ -102,6 +103,66 @@ describe('chunkPages', () => {
     const chunks = chunkPages(pages);
     expect(chunks).toHaveLength(1);
     expect(chunks[0].url).toBe('https://e.com/');
+  });
+});
+
+describe('qualifyQuestion (D12 — name the product so cold is not handicapped)', () => {
+  it('injects the product name into a deictic question', () => {
+    expect(qualifyQuestion('How do I authenticate with the API?', 'Stripe')).toBe(
+      "How do I authenticate with Stripe's API?",
+    );
+  });
+
+  it('leaves a question that already names the product unchanged', () => {
+    const q = 'How do I use Stripe Connect?';
+    expect(qualifyQuestion(q, 'Stripe')).toBe(q);
+  });
+
+  it('leaves a non-deictic, unnamed question unchanged (cannot safely rewrite)', () => {
+    const q = 'How do webhooks work?';
+    expect(qualifyQuestion(q, 'Stripe')).toBe(q);
+  });
+
+  it('is a no-op without a product name', () => {
+    const q = 'How do I use the API?';
+    expect(qualifyQuestion(q, undefined)).toBe(q);
+  });
+});
+
+describe('productNameFromTitle (D12)', () => {
+  it('extracts the product from a docs title', () => {
+    expect(productNameFromTitle('Stripe Documentation')).toBe('Stripe');
+    expect(productNameFromTitle('Stripe | Payments Infrastructure')).toBe('Stripe');
+    expect(productNameFromTitle('Stripe')).toBe('Stripe');
+  });
+
+  it('returns undefined for a missing title', () => {
+    expect(productNameFromTitle(undefined)).toBeUndefined();
+  });
+});
+
+describe('productNameFromHost (D15 — fallback when the site title is not extracted)', () => {
+  it('derives the product from a docs hostname', () => {
+    expect(productNameFromHost('https://docs.stripe.com/')).toBe('Stripe');
+    expect(productNameFromHost('https://developer.acme.com/guide')).toBe('Acme');
+    expect(productNameFromHost('https://vercel.com/docs')).toBe('Vercel');
+  });
+
+  it('returns undefined for a non-URL', () => {
+    expect(productNameFromHost('not a url')).toBeUndefined();
+  });
+});
+
+describe('questionPrompt names the product (D12)', () => {
+  it('instructs the model to name the product when known', () => {
+    const p = questionPrompt('### CHUNK 0\ntext', 5, 'Stripe');
+    expect(p).toContain('Stripe');
+    expect(p.toLowerCase()).toMatch(/name .*\bproduct\b|do not (write|use).*the (api|platform)/i);
+  });
+
+  it('omits the naming rule when the product is unknown (regression)', () => {
+    const p = questionPrompt('### CHUNK 0\ntext', 5);
+    expect(p).toContain('### CHUNK 0');
   });
 });
 
@@ -236,6 +297,140 @@ describe('deriveQuestions', () => {
     expect(questions).toHaveLength(0);
     // Both attempts are recorded verbatim so the failure can be audited.
     expect(audit.derivationRawOutputs).toEqual([garbage, garbage]);
+  });
+
+  // D8 — recoverable questions must survive malformed JSON envelopes.
+  const RATE = 'The default rate limit is 120 requests per minute per project';
+  const KEY = 'The x-api-key header is required for every request and keys rotate every 90 days';
+
+  it('salvages every question from a small-model concatenated-array reply', async () => {
+    // gemma emitted `[{q1}]\n,{q2}]\n,{q3}]` — only q1 survived first-value parsing.
+    const out =
+      `[{"question":"Q1 rate limit?","chunkIndex":0,"quote":"${RATE}"}]\n` +
+      `,{"question":"Q2 api key?","chunkIndex":0,"quote":"${KEY}"}]\n` +
+      `,{"question":"Q3 limit again?","chunkIndex":0,"quote":"${RATE}"}]`;
+    const questions = await deriveQuestions(stubClient(out), pages, 5, []);
+    expect(questions.map((q) => q.question)).toEqual(['Q1 rate limit?', 'Q2 api key?', 'Q3 limit again?']);
+  });
+
+  it('recovers the complete questions from a truncated array (generation cut off)', async () => {
+    const out =
+      `[{"question":"Q1 rate limit?","chunkIndex":0,"quote":"${RATE}"},` +
+      `{"question":"Q2 api key?","chunkIndex":0,"quote":"${KEY}"},` +
+      `{"question":"Q3 cut off?","chunkIndex":0,"quote":"The default rate`;
+    const questions = await deriveQuestions(stubClient(out), pages, 5, []);
+    expect(questions.map((q) => q.question)).toEqual(['Q1 rate limit?', 'Q2 api key?']);
+  });
+
+  it('drops only the smart-quote-corrupted question, keeping the rest', async () => {
+    // Q2's question value is closed with ” instead of "; the array is otherwise valid.
+    const out =
+      `[{"question":"Q1 rate limit?","chunkIndex":0,"quote":"${RATE}"},` +
+      `{"question":"Q2 curly?”,"chunkIndex":0,"quote":"${KEY}"},` +
+      `{"question":"Q3 limit again?","chunkIndex":0,"quote":"${RATE}"}]`;
+    const questions = await deriveQuestions(stubClient(out), pages, 5, []);
+    const texts = questions.map((q) => q.question);
+    expect(texts).toContain('Q1 rate limit?');
+    expect(texts).toContain('Q3 limit again?');
+    expect(questions.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('still recovers a wrapper object without double-counting (regression)', async () => {
+    const out = JSON.stringify({
+      questions: [{ question: 'Just one?', chunkIndex: 0, quote: RATE }],
+    });
+    const questions = await deriveQuestions(stubClient(out), pages, 5, []);
+    expect(questions).toHaveLength(1);
+    expect(questions[0].question).toBe('Just one?');
+  });
+
+  it('never requests the whole context window as the derivation completion (D9)', async () => {
+    const captured: number[] = [];
+    const client: LlmClient = {
+      model: 'stub',
+      complete: async ({ maxTokens }) => {
+        captured.push(maxTokens ?? -1);
+        return JSON.stringify([{ question: 'What is the rate limit?', chunkIndex: 0, quote: RATE }]);
+      },
+    };
+    await deriveQuestions(client, pages, 6, [], { contextTokens: 4096 });
+    expect(captured[0]).toBeGreaterThan(0);
+    expect(captured[0]).toBeLessThan(4096);
+  });
+
+  it('trims chunks and warns when the prompt would overflow the window (D9)', async () => {
+    const many = Array.from({ length: 10 }, (_, i) => page(`https://e.com/p${i}`, prose(`pg${i}`, 60)));
+    let promptChars = 0;
+    const client: LlmClient = {
+      model: 'stub',
+      complete: async ({ prompt }) => {
+        promptChars = prompt.length;
+        return JSON.stringify([{ question: 'Q?', chunkIndex: 0, quote: sentence('pg0', 0) }]);
+      },
+    };
+    const warnings: string[] = [];
+    await deriveQuestions(client, many, 12, warnings, { contextTokens: 4096 });
+    expect(promptChars).toBeLessThan(4096 * 0.7 * 4); // under ~70% of the window
+    expect(warnings.some((w) => /context window/i.test(w))).toBe(true);
+  });
+
+  it('shrinks the prompt and retries when the model returns empty output (D14)', async () => {
+    // gemma returns nothing for a big derivation prompt but succeeds on a small
+    // one (the 0.1.4 danger zone). Derivation must shrink-and-retry, not resend.
+    const distinct = Array.from({ length: 6 }, (_, i) =>
+      page(`https://e.com/p${i}`, `Details ${i}. ${sentence('pg' + i, 0)} ${prose('pg' + i, 18)}`),
+    );
+    const client: LlmClient = {
+      model: 'stub',
+      complete: async ({ prompt }) => {
+        const chunkCount = (prompt.match(/### CHUNK/g) ?? []).length;
+        if (chunkCount > 2) return ''; // empty for oversized prompts
+        return JSON.stringify([{ question: 'What is the rate limit?', chunkIndex: 0, quote: RATE }]);
+      },
+    };
+    const warnings: string[] = [];
+    const questions = await deriveQuestions(client, distinct, 6, warnings, { maxChunksPerPage: 1 });
+    expect(questions.length).toBeGreaterThan(0);
+    expect(warnings.some((w) => /empty output/i.test(w))).toBe(true);
+  });
+
+  it('leaves the completion budget alone when no window is configured (D9)', async () => {
+    const captured: number[] = [];
+    const client: LlmClient = {
+      model: 'stub',
+      complete: async ({ maxTokens }) => {
+        captured.push(maxTokens ?? -1);
+        return JSON.stringify([{ question: 'What is the rate limit?', chunkIndex: 0, quote: RATE }]);
+      },
+    };
+    await deriveQuestions(client, pages, 6, []);
+    expect(captured[0]).toBeGreaterThanOrEqual(1024);
+  });
+
+  it('derives at deterministic temperature 0 by default, honoring an override (D11)', async () => {
+    const captured: Array<{ temperature?: number; seed?: number }> = [];
+    const client: LlmClient = {
+      model: 'stub',
+      complete: async ({ temperature, seed }) => {
+        captured.push({ temperature, seed });
+        return JSON.stringify([{ question: 'What is the rate limit?', chunkIndex: 0, quote: RATE }]);
+      },
+    };
+    await deriveQuestions(client, pages, 5, []);
+    expect(captured[0].temperature).toBe(0);
+    captured.length = 0;
+    await deriveQuestions(client, pages, 5, [], { temperature: 0.7, seed: 42 });
+    expect(captured[0].temperature).toBe(0.7);
+    expect(captured[0].seed).toBe(42);
+  });
+
+  it('names the product in derived questions when given one (D12)', async () => {
+    const client = stubClient(
+      JSON.stringify([{ question: 'What does the API return on error?', chunkIndex: 1, quote: RATE }]),
+    );
+    const questions = await deriveQuestions(client, pages, 5, [], { productName: 'Stripe' });
+    expect(questions).toHaveLength(1);
+    expect(questions[0].question).toContain('Stripe');
   });
 
   it('attaches the full chunk as judge context', async () => {

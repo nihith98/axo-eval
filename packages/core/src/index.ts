@@ -1,6 +1,6 @@
 import { createClient, defaultModelFor } from './llm/client.js';
 import { ingest } from './ingest/index.js';
-import { deriveQuestions } from './pipeline/questions.js';
+import { deriveQuestions, productNameFromTitle, productNameFromHost } from './pipeline/questions.js';
 import { planGrounding } from './pipeline/grounding.js';
 import { runDualConditions } from './pipeline/runner.js';
 import { judgeAnswers } from './pipeline/judge.js';
@@ -8,19 +8,27 @@ import { scoreAll } from './pipeline/score.js';
 import { DEFAULTS, type EvalAudit, type EvalConfig, type EvalReport, type ProgressCallback } from './types.js';
 
 export * from './types.js';
-export { createClient, defaultModelFor, extractJson } from './llm/client.js';
+export {
+  createClient,
+  defaultModelFor,
+  extractJson,
+  extractJsonObjects,
+  repairJsonDelimiters,
+} from './llm/client.js';
 export {
   questionPrompt,
   judgePrompt,
   COLD_SYSTEM,
   groundedSystem,
   JSON_ONLY_RETRY,
+  VERDICT_RETRY,
 } from './pipeline/prompts.js';
 export { renderHtml } from './report/html.js';
 export { renderBadge, formatPct } from './report/badge.js';
 export { renderMarkdown } from './report/markdown.js';
 export { ingest } from './ingest/index.js';
 export { scoreCondition, scoreAll } from './pipeline/score.js';
+export { qualifyQuestion, productNameFromTitle, productNameFromHost } from './pipeline/questions.js';
 export { planGrounding, type GroundingPlan } from './pipeline/grounding.js';
 
 /**
@@ -71,6 +79,10 @@ export async function runEval(
     minChunkWords: config.minChunkWords,
     maxLinkTextRatio: config.maxLinkTextRatio,
     chunkSimilarityThreshold: config.chunkSimilarityThreshold,
+    contextTokens: config.contextTokens,
+    temperature: config.questionTemperature ?? 0,
+    seed: config.seed,
+    productName: productNameFromTitle(ingested.siteTitle) ?? productNameFromHost(config.url),
   }, audit);
   if (audit) audit.derivedQuestions = questions;
   if (questions.length === 0) {
@@ -86,9 +98,25 @@ export async function runEval(
 
   // Ground each question in the real page content its answer lives on — never
   // the llms.txt link index, which is a map, not the docs (D6).
-  const grounding = planGrounding(ingested, questions, maxGroundingChars, warnings);
-  const answers = await runDualConditions(target, questions, grounding.perQuestion, onProgress);
-  await judgeAnswers(judge, questions, answers, onProgress);
+  const grounding = planGrounding(ingested, questions, maxGroundingChars, warnings, config.contextTokens);
+  const answers = await runDualConditions(
+    target,
+    questions,
+    grounding.perQuestion,
+    onProgress,
+    config.contextTokens,
+    config.targetTemperature,
+    config.seed,
+  );
+  await judgeAnswers(
+    judge,
+    questions,
+    answers,
+    onProgress,
+    config.contextTokens,
+    config.judgeTemperature ?? 0,
+    config.seed,
+  );
 
   onProgress?.({ stage: 'scoring', message: 'Aggregating scores' });
   const scores = scoreAll(answers);
@@ -111,6 +139,11 @@ export async function runEval(
     for (const condition of ['cold', 'grounded'] as const) {
       if (a[condition].error) {
         warnings.push(`Q${i + 1} (${condition}): ${a[condition].error}`);
+      } else if (a[condition].unanswerable) {
+        warnings.push(
+          `Q${i + 1} (${condition}): judge found the source excerpt does not answer the ` +
+            `question — excluded from scoring (derivation quality, not a model miss).`,
+        );
       }
     }
   }

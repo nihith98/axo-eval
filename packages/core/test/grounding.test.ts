@@ -73,6 +73,35 @@ describe('planGrounding (D6 — ground in page content, never the llms.txt index
     expect(plan.perQuestion[0]).toBe(ingested.groundingDoc);
   });
 
+  it('caps the grounding window to the context budget so it fits the model (D13)', () => {
+    // A page far larger than the 4096-token window must be windowed down, not
+    // stuffed whole (which returned empty grounded answers in the 0.1.4 matrix).
+    const bigPage = `${'A'.repeat(50_000)} THE_TESTED_FACT ${'B'.repeat(50_000)}`;
+    const ingested: IngestResult = {
+      pages: [{ url: 'https://x/a', text: bigPage }],
+      groundingDoc: 'llms.txt index',
+      groundingSource: 'llms.txt',
+      warnings: [],
+    };
+    const questions = [q({ sourceUrl: 'https://x/a', sourcePassage: 'THE_TESTED_FACT' })];
+    // maxGroundingChars is generous (60k) but the 4096-token window is the real cap.
+    const plan = planGrounding(ingested, questions, 60_000, [], 4096);
+    expect(plan.mode).toBe('navigated-retrieval');
+    expect(plan.perQuestion[0].length).toBeLessThanOrEqual(9000); // ~half the window in chars
+    expect(plan.perQuestion[0]).toContain('THE_TESTED_FACT'); // windowed around the answer
+  });
+
+  it('ignores the context budget when no window is given (regression)', () => {
+    const ingested: IngestResult = {
+      pages: [{ url: 'https://x/a', text: 'API keys expire after 90 days by default.' }],
+      groundingDoc: 'idx',
+      groundingSource: 'llms.txt',
+      warnings: [],
+    };
+    const plan = planGrounding(ingested, [q({ sourceUrl: 'https://x/a', sourcePassage: 'keys' })], 60_000, []);
+    expect(plan.mode).toBe('full-context');
+  });
+
   it('reports mode "none" when there is no grounding or no questions', () => {
     const none: IngestResult = { pages: [], groundingDoc: '', groundingSource: 'none', warnings: [] };
     expect(planGrounding(none, [q({})], 60_000, []).mode).toBe('none');

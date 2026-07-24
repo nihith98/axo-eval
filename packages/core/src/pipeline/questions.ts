@@ -1,6 +1,7 @@
 import type { LlmClient } from '../llm/client.js';
-import { extractJson } from '../llm/client.js';
+import { extractJson, extractJsonObjects } from '../llm/client.js';
 import { JSON_ONLY_RETRY, questionPrompt } from './prompts.js';
+import { estimateTokens, planCompletion, PROMPT_SAFE_FRACTION } from './budget.js';
 import { DEFAULTS, type DerivedQuestion, type EvalAudit, type IngestedPage } from '../types.js';
 
 interface RawQuestion {
@@ -28,6 +29,24 @@ export interface ChunkingOptions {
   maxLinkTextRatio?: number;
   /** Reject a chunk more similar than this (Jaccard, 0..1) to an already-kept chunk. */
   chunkSimilarityThreshold?: number;
+  /**
+   * The target endpoint's context window in tokens (D9). When set, the
+   * derivation prompt is trimmed to fit and the completion budget is sized so
+   * prompt + output coexist — small local models (e.g. gemma at 4096) otherwise
+   * silently truncate or return empty output.
+   */
+  contextTokens?: number;
+  /** Sampling temperature for derivation (D11); defaults to 0 (deterministic). */
+  temperature?: number;
+  /** Sampling seed for reproducible derivation (D11). */
+  seed?: number;
+  /**
+   * Product name for the docs under test (D12). Passed to the derivation prompt
+   * so questions name the product, and used to rewrite any that slip through
+   * with a deictic "the API"/"the platform" — otherwise the cold condition is
+   * handicapped by not knowing the subject.
+   */
+  productName?: string;
 }
 
 const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -178,6 +197,86 @@ function coerceToArray(raw: unknown): unknown[] | undefined {
   return undefined;
 }
 
+/** Deictic phrases a docs question uses instead of naming the product (D12). */
+const DEICTIC =
+  /\bthe (API|Dashboard|platform|service|product|SDK|CLI|library|docs|documentation|app|console)\b/i;
+
+/**
+ * Ensure a question names the product (D12). A question like "How do I use the
+ * API?" leaves the cold condition guessing the subject and unfairly inflates the
+ * grounding delta. When the product isn't already named, rewrite the first
+ * deictic phrase ("the API" → "Stripe's API"); if there's nothing safe to
+ * rewrite, leave it unchanged.
+ */
+export function qualifyQuestion(question: string, productName?: string): string {
+  const name = productName?.trim();
+  if (!name) return question;
+  if (question.toLowerCase().includes(name.toLowerCase())) return question;
+  return question.replace(DEICTIC, `${name}'s $1`);
+}
+
+/**
+ * Derive a clean product name from a docs page title (D12): take the part
+ * before a separator and drop generic "Documentation"/"Docs"-style suffixes,
+ * so "Stripe Documentation" and "Stripe | Payments" both yield "Stripe".
+ */
+export function productNameFromTitle(title?: string): string | undefined {
+  if (!title) return undefined;
+  const cleaned = title
+    .split(/\s[|–—:]\s/)[0]
+    .replace(/\b(documentation|docs|developer docs|api reference|reference|help center|guides?)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || undefined;
+}
+
+/** Common docs subdomains that aren't the product name. */
+const HOST_STOPWORDS = new Set(['www', 'docs', 'developer', 'developers', 'api', 'help', 'support', 'learn', 'app']);
+
+/**
+ * Fallback product name from the URL host when no title was extracted (D15).
+ * The docs root is often JS-heavy and skipped, leaving `siteTitle` undefined and
+ * D12 inactive; the hostname still carries the product ("docs.stripe.com" →
+ * "Stripe"). Takes the last non-stopword label before the TLD and capitalizes it.
+ */
+export function productNameFromHost(url: string): string | undefined {
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return undefined;
+  }
+  const labels = host.split('.').filter(Boolean).slice(0, -1); // drop the TLD
+  const meaningful = labels.filter((l) => !HOST_STOPWORDS.has(l.toLowerCase()));
+  const name = meaningful[meaningful.length - 1];
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : undefined;
+}
+
+/** A parsed item is usable only if it carries both a question and a quote. */
+const isUsable = (o: unknown): o is RawQuestion =>
+  !!o && typeof o === 'object' && 'question' in o && 'quote' in o;
+const usableCount = (items: RawQuestion[]) => items.filter(isUsable).length;
+
+/**
+ * Parse the derivation reply into raw items, tolerating the ways small models
+ * malform the envelope (D8). The clean path takes a single JSON value (array,
+ * or a `{questions:[…]}` wrapper); the salvage path harvests every recoverable
+ * object when the model concatenated arrays, truncated one mid-generation, or
+ * corrupted a single object. Whichever surfaces more *usable* items wins; on a
+ * tie the clean parse is kept so it still preserves wrong-field objects for the
+ * "wrong key names" diagnostic downstream.
+ */
+function parseQuestionItems(output: string): RawQuestion[] {
+  let clean: RawQuestion[] = [];
+  try {
+    clean = (coerceToArray(extractJson<unknown>(output)) ?? []) as RawQuestion[];
+  } catch {
+    // Not a single parseable JSON value — rely on the salvage path.
+  }
+  const salvaged = extractJsonObjects<RawQuestion>(output);
+  return usableCount(salvaged) > usableCount(clean) ? salvaged : clean;
+}
+
 /** Distinct object keys across the first few items — for diagnostics. */
 function sampleKeys(items: unknown[]): string {
   const keys = new Set<string>();
@@ -201,55 +300,117 @@ export async function deriveQuestions(
   audit?: EvalAudit,
 ): Promise<DerivedQuestion[]> {
   const minQuoteChars = opts.minQuoteChars ?? DEFAULTS.minQuoteChars;
-  const chunks = chunkPages(pages, opts);
-  if (audit) audit.chunks = chunks.map((c) => ({ url: c.url, text: c.text }));
-  if (chunks.length === 0) return [];
-
-  const chunksBlock = chunks
-    .map((c, i) => `### CHUNK ${i} (source: ${c.url})\n${c.text}`)
-    .join('\n\n');
-
-  const prompt = questionPrompt(chunksBlock, maxQuestions);
-  if (audit) {
-    audit.derivationPrompt = prompt;
-    audit.derivationRawOutputs = [];
+  const contextTokens = opts.contextTokens;
+  const productName = opts.productName;
+  let chunks = chunkPages(pages, opts);
+  if (chunks.length === 0) {
+    if (audit) audit.chunks = [];
+    return [];
   }
 
-  // On retry, append a corrective instruction — a model that wrapped its JSON
-  // in prose once will do it again given the identical prompt.
-  let raw: RawQuestion[] = [];
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const buildBlock = (cs: Chunk[]) =>
+    cs.map((c, i) => `### CHUNK ${i} (source: ${c.url})\n${c.text}`).join('\n\n');
+
+  // Keep the derivation prompt inside the model's context window (D9). A prompt
+  // that fills the window makes small servers truncate the input or return an
+  // empty completion, killing the run. Drop trailing chunks until the assembled
+  // prompt fits the safe fraction of the window, leaving room to generate.
+  if (contextTokens && contextTokens > 0) {
+    const safeInputTokens = Math.floor(contextTokens * PROMPT_SAFE_FRACTION);
+    let dropped = 0;
+    while (
+      chunks.length > 1 &&
+      estimateTokens(questionPrompt(buildBlock(chunks), maxQuestions, productName).length) >
+        safeInputTokens
+    ) {
+      chunks = chunks.slice(0, -1);
+      dropped++;
+    }
+    if (dropped > 0) {
+      warnings.push(
+        `Question derivation: dropped ${dropped} chunk(s) to fit the ${contextTokens}-token context ` +
+          `window — raise --ctx or use a larger-context model to cover more of the docs.`,
+      );
+    }
+  }
+
+  if (audit) audit.chunks = chunks.map((c) => ({ url: c.url, text: c.text }));
+
+  const initialPrompt = questionPrompt(buildBlock(chunks), maxQuestions, productName);
+  if (audit) {
+    audit.derivationPrompt = initialPrompt;
+    audit.derivationRawOutputs = [];
+  }
+  const { promptOverflow } = planCompletion(
+    initialPrompt.length,
+    Math.max(1024, maxQuestions * 128),
+    contextTokens,
+  );
+  if (promptOverflow) {
+    warnings.push(
+      `Question derivation prompt (~${estimateTokens(initialPrompt.length)} tokens) is large for the ` +
+        `${contextTokens}-token context window; output may be truncated. Lower --chunk-size / ` +
+        `--max-chunks or raise --ctx.`,
+    );
+  }
+
+  // Derivation attempt loop. Two failure modes are handled differently (D14):
+  //  - empty output → the prompt is too big for the model; shrink the chunk set
+  //    and retry (small models return nothing for a large prompt but succeed on
+  //    a smaller one). Resending the same prompt with a longer suffix — the old
+  //    behavior — just fails identically.
+  //  - non-empty but unparseable → a formatting problem; retry once with the
+  //    JSON-only corrective, then give up.
+  let items: RawQuestion[] = [];
+  let activeChunks = chunks;
+  let correctiveUsed = false;
+  for (let guard = 0; guard < 6; guard++) {
+    const prompt = questionPrompt(buildBlock(activeChunks), maxQuestions, productName);
+    const { maxTokens: derivationMaxTokens } = planCompletion(
+      prompt.length,
+      Math.max(1024, maxQuestions * 128),
+      contextTokens,
+    );
+    let output: string;
     try {
       // json_mode is available on the client but deliberately not forced: the
       // hardened prompt alone reaches ~100% strict JSON on gemma (see
       // scripts/prompt-eval.mjs), and forcing json_mode slightly regressed
       // schema adherence on Ollama-served models.
-      const output = await client.complete({
-        prompt: attempt === 0 ? prompt : prompt + JSON_ONLY_RETRY,
-        maxTokens: 4096,
+      output = await client.complete({
+        prompt: correctiveUsed ? prompt + JSON_ONLY_RETRY : prompt,
+        maxTokens: derivationMaxTokens,
+        temperature: opts.temperature ?? 0, // deterministic extraction (D11)
+        seed: opts.seed,
       });
-      audit?.derivationRawOutputs?.push(output); // capture verbatim, even if parsing throws
-      raw = extractJson<RawQuestion[]>(output);
-      break;
     } catch (err) {
-      if (attempt === 1) {
-        warnings.push(`Question derivation failed: ${(err as Error).message}`);
-        return [];
-      }
+      warnings.push(`Question derivation failed: ${(err as Error).message}`);
+      if (audit) audit.parsedItemCount = 0;
+      return [];
     }
-  }
+    audit?.derivationRawOutputs?.push(output); // capture verbatim, even if parsing fails
+    // Recover every usable question, tolerating malformed JSON envelopes (D8).
+    items = parseQuestionItems(output);
+    if (items.length > 0) break;
 
-  // The model returned parseable JSON, but it may not match the schema — an
-  // empty array, a wrapper object, or items with differently-named fields.
-  // Recover common wrapper shapes, then (below) explain any silent drop so the
-  // run doesn't fail with an opaque "no usable questions".
-  const items = (coerceToArray(raw) ?? []) as RawQuestion[];
+    if (output.trim().length === 0 && activeChunks.length > 1) {
+      activeChunks = activeChunks.slice(0, Math.max(1, Math.floor(activeChunks.length / 2)));
+      warnings.push(
+        `Question derivation returned empty output; retrying with ${activeChunks.length} chunk(s) ` +
+          `(prompt too large for the model).`,
+      );
+      continue;
+    }
+    if (!correctiveUsed) {
+      correctiveUsed = true; // one JSON-only corrective retry for unparseable prose
+      continue;
+    }
+    break; // exhausted
+  }
   if (audit) audit.parsedItemCount = items.length;
-  if (!Array.isArray(raw) && items.length === 0) {
-    warnings.push(
-      `Question derivation returned a JSON ${raw === null ? 'null' : typeof raw}, not an array of ` +
-        `{question, quote} items — the model did not follow the requested schema.`,
-    );
+  if (items.length === 0) {
+    warnings.push('Question derivation failed: no parseable {question, quote} items in the model output.');
+    return [];
   }
 
   const questions: DerivedQuestion[] = [];
@@ -286,7 +447,9 @@ export async function deriveQuestions(
     }
 
     questions.push({
-      question: q.question.trim(),
+      // Ensure the question names the product so the cold condition isn't
+      // handicapped by an under-specified "the API"/"the platform" (D12).
+      question: qualifyQuestion(q.question.trim(), productName),
       sourceUrl: chunk.url,
       sourcePassage: quote.slice(0, 1200),
       sourceContext: chunk.text,

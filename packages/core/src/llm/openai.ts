@@ -34,7 +34,14 @@ export class OpenAiCompatClient implements LlmClient {
     }
   }
 
-  async complete({ system, prompt, maxTokens = 1024, jsonMode }: CompleteParams): Promise<string> {
+  async complete({
+    system,
+    prompt,
+    maxTokens = 1024,
+    temperature,
+    seed,
+    jsonMode,
+  }: CompleteParams): Promise<string> {
     const messages: Array<{ role: string; content: string }> = [];
     if (system) messages.push({ role: 'system', content: system });
     messages.push({ role: 'user', content: prompt });
@@ -45,6 +52,10 @@ export class OpenAiCompatClient implements LlmClient {
     // without it rather than failing the whole call.
     const send = (withJson: boolean) => {
       const body: Record<string, unknown> = { model: this.model, max_tokens: maxTokens, messages };
+      // Send temperature/seed only when set — and note `temperature: 0` is a
+      // real value (deterministic), so guard on undefined, not falsiness (D11).
+      if (temperature !== undefined) body.temperature = temperature;
+      if (seed !== undefined) body.seed = seed;
       if (withJson) body.response_format = { type: 'json_object' };
       return this.post(body);
     };

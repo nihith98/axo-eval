@@ -56,6 +56,49 @@ describe('parseArgs', () => {
   it('rejects unknown options', () => {
     expect(() => parseArgs(['run', 'https://docs.example.com', '--chunks'])).toThrow(/Unknown option/);
   });
+
+  it('parses --ctx into contextTokens (D9)', () => {
+    const args = parseArgs(['run', 'https://docs.example.com', '--ctx', '4096']);
+    expect(args).toMatchObject({ contextTokens: 4096 });
+  });
+
+  it('applies the local-small preset, with explicit flags overriding (D9)', () => {
+    const preset = parseArgs(['run', 'https://docs.example.com', '--preset', 'local-small']);
+    expect(preset).toMatchObject({
+      questions: 6,
+      pages: 10,
+      chunkSize: 800,
+      maxChunks: 5,
+      chunksPerPage: 1,
+      groundingChars: 3000,
+      contextTokens: 4096,
+    });
+    // An explicit flag beats the preset default for the same knob.
+    const overridden = parseArgs([
+      'run', 'https://docs.example.com', '--preset', 'local-small', '--questions', '10', '--ctx', '8192',
+    ]);
+    expect(overridden).toMatchObject({ questions: 10, contextTokens: 8192, chunkSize: 800 });
+  });
+
+  it('rejects an unknown preset (D9)', () => {
+    expect(() => parseArgs(['run', 'https://docs.example.com', '--preset', 'bogus'])).toThrow(/preset/i);
+  });
+
+  it('parses per-role temperature and seed flags (D11)', () => {
+    const args = parseArgs([
+      'run', 'https://docs.example.com',
+      '--target-temperature', '0.2',
+      '--judge-temperature', '0',
+      '--question-temperature', '0',
+      '--seed', '7',
+    ]);
+    expect(args).toMatchObject({
+      targetTemperature: 0.2,
+      judgeTemperature: 0,
+      questionTemperature: 0,
+      seed: 7,
+    });
+  });
 });
 
 describe('summarize', () => {

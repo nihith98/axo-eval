@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deriveQuestions } from '../src/pipeline/questions.js';
 import { judgeAnswers } from '../src/pipeline/judge.js';
+import { runDualConditions } from '../src/pipeline/runner.js';
 import { QUESTION_PROMPT_MARKER } from '../src/pipeline/prompts.js';
 import type { LlmClient } from '../src/llm/client.js';
 import type { DerivedQuestion, IngestedPage } from '../src/types.js';
@@ -168,6 +169,28 @@ describe('judging is robust to messy model output (D5)', () => {
       }
     }
     expect(graded).toBe(total);
+  });
+});
+
+describe('answer budgeting respects the context window (D9)', () => {
+  it('sizes the answer completion to fit a small window', async () => {
+    const captured: number[] = [];
+    const target: LlmClient = {
+      model: 'stub',
+      complete: async ({ maxTokens }) => {
+        captured.push(maxTokens ?? -1);
+        return 'an answer that comfortably clears the degenerate-answer floor';
+      },
+    };
+    const { questions } = answersFixture();
+    const grounding = ['x'.repeat(13000)]; // ~3250-token grounding doc
+    await runDualConditions(target, questions, grounding, undefined, 4096);
+    // The grounded call's big prompt must shrink its completion below the 1024
+    // default so prompt + output fit the 4096 window.
+    expect(captured.length).toBe(2);
+    const groundedMax = Math.min(...captured);
+    expect(groundedMax).toBeGreaterThanOrEqual(256);
+    expect(groundedMax).toBeLessThan(1024);
   });
 });
 
