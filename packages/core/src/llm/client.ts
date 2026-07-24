@@ -2,6 +2,13 @@ export interface CompleteParams {
   system?: string;
   prompt: string;
   maxTokens?: number;
+  /**
+   * Request a JSON-constrained response via the OpenAI-standard
+   * `response_format`. Endpoints that support it (OpenAI, Ollama, vLLM,
+   * LiteLLM, …) will only emit valid JSON; endpoints that reject the field are
+   * retried once without it, so this is a safe best-effort hint.
+   */
+  jsonMode?: boolean;
 }
 
 /** All pipeline LLM calls go through this interface. */

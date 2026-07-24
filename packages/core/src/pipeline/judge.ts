@@ -1,6 +1,6 @@
 import type { LlmClient } from '../llm/client.js';
 import { extractJson } from '../llm/client.js';
-import { judgePrompt } from './prompts.js';
+import { JSON_ONLY_RETRY, judgePrompt } from './prompts.js';
 import type { AnswerResult, DerivedQuestion, ProgressCallback, Verdict } from '../types.js';
 import type { DualAnswers } from './runner.js';
 
@@ -46,7 +46,19 @@ async function gradeOne(judge: LlmClient, q: DerivedQuestion, answer: AnswerResu
   const prompt = judgePrompt(q.question, answer.text, q.sourcePassage, q.sourceContext);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const output = await judge.complete({ prompt, maxTokens: 512 });
+      // On retry, append a corrective instruction — a small model that wrapped
+      // its verdict in prose once will do it again given the identical prompt.
+      // Without this, both attempts fail identically and the answer is silently
+      // dropped from scoring (D5), zeroing the whole run's accuracy.
+      // 512 tokens truncated verbose small-model verdicts mid-JSON (the main
+      // remaining parse failure on gemma once prose-wrapping was fixed by the
+      // hardened prompt). json_mode is deliberately NOT forced here: the live
+      // eval (scripts/prompt-eval.mjs) showed it raises empty-response rate on
+      // Ollama-served small models without improving parse success.
+      const output = await judge.complete({
+        prompt: attempt === 0 ? prompt : prompt + JSON_ONLY_RETRY,
+        maxTokens: 1024,
+      });
       const parsed = extractJson<JudgeOutput>(output);
       if (!VALID_VERDICTS.has(parsed.verdict)) {
         throw new Error(`Invalid verdict: ${String(parsed.verdict)}`);

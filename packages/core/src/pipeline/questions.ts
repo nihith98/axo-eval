@@ -1,7 +1,7 @@
 import type { LlmClient } from '../llm/client.js';
 import { extractJson } from '../llm/client.js';
-import { questionPrompt } from './prompts.js';
-import { DEFAULTS, type DerivedQuestion, type IngestedPage } from '../types.js';
+import { JSON_ONLY_RETRY, questionPrompt } from './prompts.js';
+import { DEFAULTS, type DerivedQuestion, type EvalAudit, type IngestedPage } from '../types.js';
 
 interface RawQuestion {
   question: string;
@@ -164,6 +164,30 @@ export function chunkPages(pages: IngestedPage[], opts: ChunkingOptions = {}): C
 }
 
 /**
+ * Small/instruction-weak models sometimes wrap the array in an object
+ * ({ questions: [...] }, { items: [...] }, …). Recover the first array-valued
+ * property so a wrapper doesn't cost the whole run.
+ */
+function coerceToArray(raw: unknown): unknown[] | undefined {
+  if (Array.isArray(raw)) return raw;
+  if (raw && typeof raw === 'object') {
+    for (const val of Object.values(raw as Record<string, unknown>)) {
+      if (Array.isArray(val)) return val;
+    }
+  }
+  return undefined;
+}
+
+/** Distinct object keys across the first few items — for diagnostics. */
+function sampleKeys(items: unknown[]): string {
+  const keys = new Set<string>();
+  for (const it of items.slice(0, 5)) {
+    if (it && typeof it === 'object') for (const k of Object.keys(it)) keys.add(k);
+  }
+  return [...keys].slice(0, 10).join(', ');
+}
+
+/**
  * Derive realistic developer questions from the ingested pages. Each question
  * carries the verbatim source passage (display + key ground truth), the full
  * chunk it came from (judge context), and the source URL.
@@ -174,9 +198,11 @@ export async function deriveQuestions(
   maxQuestions: number,
   warnings: string[],
   opts: ChunkingOptions = {},
+  audit?: EvalAudit,
 ): Promise<DerivedQuestion[]> {
   const minQuoteChars = opts.minQuoteChars ?? DEFAULTS.minQuoteChars;
   const chunks = chunkPages(pages, opts);
+  if (audit) audit.chunks = chunks.map((c) => ({ url: c.url, text: c.text }));
   if (chunks.length === 0) return [];
 
   const chunksBlock = chunks
@@ -184,14 +210,25 @@ export async function deriveQuestions(
     .join('\n\n');
 
   const prompt = questionPrompt(chunksBlock, maxQuestions);
+  if (audit) {
+    audit.derivationPrompt = prompt;
+    audit.derivationRawOutputs = [];
+  }
 
   // On retry, append a corrective instruction — a model that wrapped its JSON
   // in prose once will do it again given the identical prompt.
-  const JSON_ONLY = '\n\nIMPORTANT: Respond with ONLY the JSON array. No prose, no markdown fences, no explanation before or after.';
   let raw: RawQuestion[] = [];
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const output = await client.complete({ prompt: attempt === 0 ? prompt : prompt + JSON_ONLY, maxTokens: 4096 });
+      // json_mode is available on the client but deliberately not forced: the
+      // hardened prompt alone reaches ~100% strict JSON on gemma (see
+      // scripts/prompt-eval.mjs), and forcing json_mode slightly regressed
+      // schema adherence on Ollama-served models.
+      const output = await client.complete({
+        prompt: attempt === 0 ? prompt : prompt + JSON_ONLY_RETRY,
+        maxTokens: 4096,
+      });
+      audit?.derivationRawOutputs?.push(output); // capture verbatim, even if parsing throws
       raw = extractJson<RawQuestion[]>(output);
       break;
     } catch (err) {
@@ -202,11 +239,28 @@ export async function deriveQuestions(
     }
   }
 
+  // The model returned parseable JSON, but it may not match the schema — an
+  // empty array, a wrapper object, or items with differently-named fields.
+  // Recover common wrapper shapes, then (below) explain any silent drop so the
+  // run doesn't fail with an opaque "no usable questions".
+  const items = (coerceToArray(raw) ?? []) as RawQuestion[];
+  if (audit) audit.parsedItemCount = items.length;
+  if (!Array.isArray(raw) && items.length === 0) {
+    warnings.push(
+      `Question derivation returned a JSON ${raw === null ? 'null' : typeof raw}, not an array of ` +
+        `{question, quote} items — the model did not follow the requested schema.`,
+    );
+  }
+
   const questions: DerivedQuestion[] = [];
   const seenQuestions = new Set<string>();
   let duplicates = 0;
-  for (const q of raw) {
-    if (!q?.question || !q?.quote) continue;
+  let missingFields = 0;
+  for (const q of items) {
+    if (!q?.question || !q?.quote) {
+      missingFields++;
+      continue;
+    }
     const quote = q.quote.trim();
     // Repeated boilerplate across pages yields the same question per chunk;
     // keep the first occurrence only.
@@ -241,6 +295,18 @@ export async function deriveQuestions(
   }
   if (duplicates > 0) {
     warnings.push(`Dropped ${duplicates} duplicate question(s) — repeated content across pages.`);
+  }
+  // Nothing survived even though the model produced items: say why, instead of
+  // letting the caller throw a bare "no usable questions".
+  if (questions.length === 0 && items.length > 0) {
+    warnings.push(
+      missingFields === items.length
+        ? `Question derivation parsed ${items.length} item(s) but kept 0 — none had both a ` +
+            `"question" and a "quote" field (saw keys: ${sampleKeys(items) || 'none'}). ` +
+            `The model likely used different field names.`
+        : `Question derivation parsed ${items.length} item(s) but kept 0 usable question(s) — ` +
+            `see the dropped-question warnings above.`,
+    );
   }
   return questions;
 }

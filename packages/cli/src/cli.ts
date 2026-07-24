@@ -6,6 +6,7 @@ import {
   renderBadge,
   renderMarkdown,
   formatPct,
+  type EvalAudit,
   type EvalConfig,
   type EvalReport,
 } from '@axo/core';
@@ -112,13 +113,13 @@ export function summarize(report: EvalReport, outDir: string): string {
   return [
     '',
     `  Agent Answer Accuracy — ${report.site.title ?? report.site.url}`,
-    `  target ${report.target.model} · grounding ${report.groundingSource}`,
+    `  target ${report.target.model} · grounding ${report.groundingSource} (${report.groundingMode})`,
     '',
     `  ${coldLabel.padEnd(w)}${formatPct(cold.accuracy)}   (${cold.correct}✓ ${cold.partial}~ ${cold.incorrect}✗, ${cold.hallucinations} hallucinations)`,
     `  ${groundedLabel.padEnd(w)}${formatPct(grounded.accuracy)}   (${grounded.correct}✓ ${grounded.partial}~ ${grounded.incorrect}✗, ${grounded.hallucinations} hallucinations)`,
     `  ${deltaLabel.padEnd(w)}${deltaSigned}`,
     '',
-    `  Report written to ${outDir}${path.sep}report.html (+ report.json, badge.svg, summary.md)`,
+    `  Report written to ${outDir}${path.sep}report.html (+ report.json, badge.svg, summary.md, questions-audit.json)`,
     '',
   ].join('\n');
 }
@@ -153,22 +154,40 @@ export async function main(argv: string[]): Promise<void> {
     minQuoteChars: parsed.minQuoteChars,
   };
 
+  const outDir = path.resolve(parsed.out);
+  const audit: EvalAudit = {};
   let lastLine = '';
-  const report = await runEval(config, (e) => {
-    if (parsed.json) return;
-    const progress = e.total ? ` [${e.current}/${e.total}]` : '';
-    const line = `  ${e.stage}${progress}: ${e.message}`;
-    if (line !== lastLine) process.stderr.write(line.slice(0, 120) + '\n');
-    lastLine = line;
-  }).catch((err) => {
+  let report: EvalReport | null = null;
+  try {
+    report = await runEval(
+      config,
+      (e) => {
+        if (parsed.json) return;
+        const progress = e.total ? ` [${e.current}/${e.total}]` : '';
+        const line = `  ${e.stage}${progress}: ${e.message}`;
+        if (line !== lastLine) process.stderr.write(line.slice(0, 120) + '\n');
+        lastLine = line;
+      },
+      audit,
+    );
+  } catch (err) {
+    audit.error = (err as Error).message;
     console.error(`\nError: ${(err as Error).message}`);
     process.exitCode = 1;
-    return null;
-  });
-  if (!report) return;
+  }
 
-  const outDir = path.resolve(parsed.out);
+  // Always persist the derivation audit (verbatim LLM output + the chunks and
+  // prompt it saw) — the record for debugging both successful and failed runs.
+  // Written even on hard-fail, which is exactly when it's most useful.
   await mkdir(outDir, { recursive: true });
+  const auditPath = path.join(outDir, 'questions-audit.json');
+  await writeFile(auditPath, JSON.stringify(audit, null, 2));
+
+  if (!report) {
+    console.error(`  LLM audit (raw question-derivation output) written to ${auditPath}`);
+    return;
+  }
+
   await writeFile(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2));
   await writeFile(path.join(outDir, 'report.html'), renderHtml(report));
   await writeFile(path.join(outDir, 'badge.svg'), renderBadge(report));

@@ -34,20 +34,30 @@ export class OpenAiCompatClient implements LlmClient {
     }
   }
 
-  async complete({ system, prompt, maxTokens = 1024 }: CompleteParams): Promise<string> {
+  async complete({ system, prompt, maxTokens = 1024, jsonMode }: CompleteParams): Promise<string> {
     const messages: Array<{ role: string; content: string }> = [];
     if (system) messages.push({ role: 'system', content: system });
     messages.push({ role: 'user', content: prompt });
 
-    const headers: Record<string, string> = { 'content-type': 'application/json' };
-    if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
+    // response_format is the OpenAI-standard way to constrain output to valid
+    // JSON. It is honored by OpenAI, Ollama, vLLM, LiteLLM, etc.; endpoints
+    // that reject it 400 with a message mentioning the field, so we retry once
+    // without it rather than failing the whole call.
+    const send = (withJson: boolean) => {
+      const body: Record<string, unknown> = { model: this.model, max_tokens: maxTokens, messages };
+      if (withJson) body.response_format = { type: 'json_object' };
+      return this.post(body);
+    };
 
-    const res = await fetch(`${this.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ model: this.model, max_tokens: maxTokens, messages }),
-      signal: AbortSignal.timeout(120_000),
-    });
+    let res = await send(Boolean(jsonMode));
+    if (!res.ok && jsonMode) {
+      const detail = (await res.text()).toLowerCase();
+      if (detail.includes('response_format') || detail.includes('json')) {
+        res = await send(false); // endpoint doesn't support the hint — proceed plain
+      } else {
+        throw new Error(`LLM API error ${res.status} from ${this.baseUrl}: ${detail.slice(0, 300)}`);
+      }
+    }
     if (!res.ok) {
       throw new Error(`LLM API error ${res.status} from ${this.baseUrl}: ${(await res.text()).slice(0, 300)}`);
     }
@@ -55,5 +65,16 @@ export class OpenAiCompatClient implements LlmClient {
       choices?: Array<{ message?: { content?: string } }>;
     };
     return data.choices?.[0]?.message?.content ?? '';
+  }
+
+  private post(body: Record<string, unknown>): Promise<Response> {
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
+    return fetch(`${this.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(120_000),
+    });
   }
 }
