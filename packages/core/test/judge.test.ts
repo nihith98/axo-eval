@@ -139,3 +139,52 @@ describe('judgePrompt offers an unanswerable escape (D10)', () => {
     expect(p.toLowerCase()).toContain('unanswerable');
   });
 });
+
+describe('judgePrompt scopes unanswerable by category', () => {
+  it('defaults to the direct/bad-question framing when no category is given', () => {
+    const p = judgePrompt('q?', 'an answer', 'passage');
+    expect(p).toContain('does not actually contain the answer to the question');
+  });
+
+  it('keeps the direct framing for an explicit "direct" category', () => {
+    const p = judgePrompt('q?', 'an answer', 'passage', undefined, 'direct');
+    expect(p).toContain('does not actually contain the answer to the question');
+  });
+
+  // The load-bearing fix: without this, semantic-stress/ambiguous/edge-case
+  // questions collapse to "unanswerable" whenever the excerpt doesn't
+  // explicitly confirm the asked detail, get dropped from the denominator by
+  // scoreCondition, and grounded accuracy stays ~100% — the exact symptom
+  // the category work exists to fix, just with more machinery behind it.
+  for (const category of ['semantic-stress', 'ambiguous', 'edge-case'] as const) {
+    it(`makes "docs don't specify" gradeable instead of unanswerable for "${category}"`, () => {
+      const p = judgePrompt('q?', 'an answer', 'passage', undefined, category);
+      expect(p).toContain(`This is a "${category}" question`);
+      expect(p).toMatch(/silence is gradeable, NOT unanswerable/);
+      expect(p).not.toContain('does not actually contain the answer to the question');
+    });
+  }
+});
+
+describe('judgeAnswers threads question category into the judge prompt', () => {
+  it('passes the category through so grading uses the right unanswerable rule', async () => {
+    const captured: string[] = [];
+    const judge: LlmClient = {
+      model: 'stub',
+      complete: async ({ prompt }: CompleteParams) => {
+        captured.push(prompt);
+        return JSON.stringify({ verdict: 'correct', hallucinated: false, explanation: 'ok' });
+      },
+    };
+    const questions: DerivedQuestion[] = [
+      {
+        question: 'What happens at the boundary?',
+        sourceUrl: 'https://e.com/limits',
+        sourcePassage: 'The limit is 120 rpm.',
+        category: 'edge-case',
+      },
+    ];
+    await judgeAnswers(judge, questions, oneAnswer());
+    expect(captured[0]).toContain('This is a "edge-case" question');
+  });
+});

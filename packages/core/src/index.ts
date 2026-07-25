@@ -119,7 +119,7 @@ export async function runEval(
   );
 
   onProgress?.({ stage: 'scoring', message: 'Aggregating scores' });
-  const scores = scoreAll(answers);
+  const scores = scoreAll(answers, questions);
 
   // A run where nothing could be graded scores a meaningless 0% — the judge
   // returned no usable verdict for any answer (D5). Surface that at the top
@@ -160,6 +160,7 @@ export async function runEval(
       question: q.question,
       sourceUrl: q.sourceUrl,
       sourcePassage: q.sourcePassage,
+      category: q.category,
       answers: answers[i],
     })),
     warnings,

@@ -2,12 +2,28 @@ import type { LlmClient } from '../llm/client.js';
 import { extractJson, extractJsonObjects } from '../llm/client.js';
 import { JSON_ONLY_RETRY, questionPrompt } from './prompts.js';
 import { estimateTokens, planCompletion, PROMPT_SAFE_FRACTION } from './budget.js';
-import { DEFAULTS, type DerivedQuestion, type EvalAudit, type IngestedPage } from '../types.js';
+import {
+  DEFAULTS,
+  QUESTION_CATEGORIES,
+  type DerivedQuestion,
+  type EvalAudit,
+  type IngestedPage,
+  type QuestionCategory,
+} from '../types.js';
 
 interface RawQuestion {
   question: string;
   chunkIndex: number;
   quote: string;
+  category?: string;
+}
+
+const CATEGORY_SET = new Set<string>(QUESTION_CATEGORIES);
+
+/** Small/instruction-weak models drop or mis-tag "category" (D8); fall back to 'direct'. */
+function normalizeCategory(raw: unknown): QuestionCategory {
+  const c = String(raw ?? '').toLowerCase().trim();
+  return CATEGORY_SET.has(c) ? (c as QuestionCategory) : 'direct';
 }
 
 interface Chunk {
@@ -453,6 +469,7 @@ export async function deriveQuestions(
       sourceUrl: chunk.url,
       sourcePassage: quote.slice(0, 1200),
       sourceContext: chunk.text,
+      category: normalizeCategory(q.category),
     });
     if (questions.length >= maxQuestions) break;
   }
@@ -469,6 +486,19 @@ export async function deriveQuestions(
             `The model likely used different field names.`
         : `Question derivation parsed ${items.length} item(s) but kept 0 usable question(s) — ` +
             `see the dropped-question warnings above.`,
+    );
+  }
+  // A model that ignores the new "category" field (small/instruction-weak
+  // models, per D8) leaves every question defaulted to 'direct' — the
+  // per-category breakdown then just restates the flat totals under one key,
+  // silently looking like a no-op decomposition. Say so instead of letting
+  // that pass quietly (degrade-and-warn, not degrade-and-hide, per pipeline
+  // failure policy).
+  if (questions.length > 1 && questions.every((q) => q.category === 'direct')) {
+    warnings.push(
+      `Question derivation returned no non-'direct' categories — the question model likely ` +
+        `ignored the "category" field. scores.*.byCategory will only show 'direct', not a ` +
+        `meaningful breakdown; try a stronger --question-model.`,
     );
   }
   return questions;

@@ -153,6 +153,15 @@ describe('productNameFromHost (D15 — fallback when the site title is not extra
   });
 });
 
+describe('questionPrompt asks for a category mix (IMPROVEMENTS.md #2)', () => {
+  it('defines all four categories and asks for a JSON category field', () => {
+    const p = questionPrompt('### CHUNK 0\ntext', 5);
+    for (const c of ['direct', 'semantic-stress', 'ambiguous', 'edge-case']) expect(p).toContain(c);
+    expect(p).toMatch(/mix across the set/i);
+    expect(p).toContain('"category"');
+  });
+});
+
 describe('questionPrompt names the product (D12)', () => {
   it('instructs the model to name the product when known', () => {
     const p = questionPrompt('### CHUNK 0\ntext', 5, 'Stripe');
@@ -431,6 +440,67 @@ describe('deriveQuestions', () => {
     const questions = await deriveQuestions(client, pages, 5, [], { productName: 'Stripe' });
     expect(questions).toHaveLength(1);
     expect(questions[0].question).toContain('Stripe');
+  });
+
+  it('keeps a valid category tag from the model', async () => {
+    const client = stubClient(
+      JSON.stringify([
+        {
+          question: 'What is the default rate limit at the boundary?',
+          chunkIndex: 1,
+          quote: 'The default rate limit is 120 requests per minute per project',
+          category: 'edge-case',
+        },
+      ]),
+    );
+    const questions = await deriveQuestions(client, pages, 5, []);
+    expect(questions[0].category).toBe('edge-case');
+  });
+
+  it('defaults to "direct" when the model omits or mis-tags category, and warns', async () => {
+    const client = stubClient(
+      JSON.stringify([
+        {
+          question: 'What is the default rate limit?',
+          chunkIndex: 1,
+          quote: 'The default rate limit is 120 requests per minute per project',
+        },
+        {
+          question: 'What is the x-api-key header for?',
+          chunkIndex: 0,
+          quote: 'The x-api-key header is required for every request and keys rotate every 90 days',
+          category: 'not-a-real-category',
+        },
+      ]),
+    );
+    const warnings: string[] = [];
+    const questions = await deriveQuestions(client, pages, 5, warnings);
+    expect(questions.map((q) => q.category)).toEqual(['direct', 'direct']);
+    // Silent all-direct fallback would make the category work look like a
+    // no-op on a small model that ignores the new field — must be surfaced.
+    expect(warnings.some((w) => /ignored the "category" field/.test(w))).toBe(true);
+  });
+
+  it('does not warn about categories when the model tags a real mix', async () => {
+    const client = stubClient(
+      JSON.stringify([
+        {
+          question: 'What is the default rate limit?',
+          chunkIndex: 1,
+          quote: 'The default rate limit is 120 requests per minute per project',
+          category: 'direct',
+        },
+        {
+          question: 'What happens right at the rate limit boundary?',
+          chunkIndex: 0,
+          quote: 'The x-api-key header is required for every request and keys rotate every 90 days',
+          category: 'edge-case',
+        },
+      ]),
+    );
+    const warnings: string[] = [];
+    await deriveQuestions(client, pages, 5, warnings);
+    expect(warnings.some((w) => /ignored the "category" field/.test(w))).toBe(false);
   });
 
   it('attaches the full chunk as judge context', async () => {

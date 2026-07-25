@@ -54,11 +54,36 @@ describe('runEval end-to-end (mock models, fixture site)', () => {
     );
   });
 
+  it('carries a non-direct category through derivation, scoring, and byCategory (IMPROVEMENTS.md #1/#2)', () => {
+    // Proves the category *plumbing* end-to-end (derivation -> scoring ->
+    // report). It does NOT exercise the judge unanswerable-scoping fix
+    // itself — MockClient's judge() never returns 'unanswerable', so this
+    // passes regardless of that prompt logic. That fix is covered separately
+    // by judge.test.ts's prompt-content assertions; behavioral confirmation
+    // needs a live judge run (see TASKS.md Verification section).
+    const nonDirect = report.questions.find((q) => q.category && q.category !== 'direct');
+    expect(nonDirect).toBeDefined();
+    const category = nonDirect!.category!;
+    expect(nonDirect!.answers.grounded.unanswerable).not.toBe(true);
+    expect(nonDirect!.answers.grounded.verdict).toBeDefined();
+
+    expect(report.scores.grounded.byCategory?.[category]?.graded).toBeGreaterThan(0);
+    expect(report.scores.cold.byCategory?.[category]?.graded).toBeGreaterThan(0);
+    // Category breakdown must sum back to the flat totals, not just exist.
+    const sumGraded = Object.values(report.scores.grounded.byCategory ?? {}).reduce(
+      (n, s) => n + s.graded,
+      0,
+    );
+    expect(sumGraded).toBe(report.scores.grounded.graded);
+  });
+
   it('renders all three report formats from the same report', () => {
     const html = renderHtml(report);
     expect(html).toContain('Agent Answer Accuracy');
     expect(html).toContain('<!doctype html>');
     expect(html).not.toContain('src="http'); // self-contained: no external assets
+    // Category breakdown is present since this report has non-direct questions.
+    expect(html).toContain('Accuracy by question category');
 
     const badge = renderBadge(report);
     expect(badge).toContain('<svg');
@@ -66,6 +91,7 @@ describe('runEval end-to-end (mock models, fixture site)', () => {
 
     const md = renderMarkdown(report);
     expect(md).toContain('| Condition | Accuracy |');
+    expect(md).toContain('Accuracy by question category');
     expect(md).toContain('Grounding delta');
   });
 
@@ -139,5 +165,29 @@ describe('runEval end-to-end (mock models, fixture site)', () => {
     } finally {
       await empty.close();
     }
+  });
+});
+
+describe('renderers stay backward-compatible with an uncategorized report', () => {
+  const bare: EvalReport = {
+    schemaVersion: 1,
+    site: { url: 'https://e.com' },
+    generatedAt: new Date().toISOString(),
+    target: { model: 'mock:default' },
+    groundingSource: 'llms.txt',
+    groundingMode: 'full-context',
+    scores: {
+      cold: { accuracy: 0.5, correct: 1, partial: 0, incorrect: 1, hallucinations: 0, graded: 2 },
+      grounded: { accuracy: 1, correct: 2, partial: 0, incorrect: 0, hallucinations: 0, graded: 2 },
+      delta: 0.5,
+    },
+    questions: [],
+    warnings: [],
+    config: { maxQuestions: 2, maxPages: 1, questionModel: 'mock:default', judgeModel: 'mock:default' },
+  };
+
+  it('omits the category table when scores carry no byCategory (older report shape)', () => {
+    expect(renderHtml(bare)).not.toContain('Accuracy by question category');
+    expect(renderMarkdown(bare)).not.toContain('Accuracy by question category');
   });
 });

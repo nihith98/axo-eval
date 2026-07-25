@@ -13,6 +13,8 @@
  *      markdown fences, and pins the first/last character.
  */
 
+import type { QuestionCategory } from '../types.js';
+
 /** Appended to a JSON-output prompt on a retry after the first parse failed. */
 export const JSON_ONLY_RETRY =
   '\n\nYour previous reply could not be parsed as JSON. Respond again with ONLY ' +
@@ -31,6 +33,17 @@ export const VERDICT_RETRY =
 export const QUESTION_PROMPT_MARKER =
   'You are generating realistic developer questions';
 
+/**
+ * Category definitions shown to the derivation model (IMPROVEMENTS.md #2 —
+ * an all-"direct" question set doesn't stress-test anything; the docs always
+ * win). Kept short and concrete since small/instruction-weak models drop
+ * subtlety first (D8/D14) — each category is one line plus a worked contrast.
+ */
+const CATEGORY_RULES = `- "direct": the answer is stated plainly in the chunk. (What you'd normally generate.)
+- "semantic-stress": phrase the question to invite a plausible but WRONG answer — confuse the topic with a similarly-named feature, an adjacent limit, or a different plan tier — while the chunk still contains the one correct answer.
+- "ambiguous": phrase the question so it reads as underspecified (omit a qualifier like "on the free plan" or "for webhooks specifically") even though the chunk's answer depends on exactly that qualifier.
+- "edge-case": ask about a boundary condition, limit, or unusual scenario adjacent to what the chunk describes (e.g. "what happens right at the limit", "what if two are set at once"). The chunk may state the edge behavior explicitly, or the correct answer may be that the docs don't say — both are fine.`;
+
 export const questionPrompt = (
   chunksBlock: string,
   maxQuestions: number,
@@ -48,10 +61,12 @@ Rules:
     ? `\n- Name the product explicitly in every question — write "${productName}", never "the API", "the platform", "the dashboard", or "the service". The question must make sense to someone who was not shown these docs.`
     : ''
 }
-- "quote" must be a verbatim passage (1-3 sentences) from the chunk that contains the answer.
+- "quote" must be a verbatim passage (1-3 sentences) from the chunk that contains the answer (or, for an "edge-case" question the chunk doesn't resolve, the closest relevant passage).
+- Tag each question with a "category". Use a MIX across the set — don't make them all "direct". Categories:
+${CATEGORY_RULES}
 
 OUTPUT FORMAT (critical): Respond with ONLY a JSON array — no prose, no explanation, no markdown code fences. Your first character must be "[" and your last character must be "]". Use exactly these keys:
-[{"question": "...", "chunkIndex": <number>, "quote": "..."}]`;
+[{"question": "...", "chunkIndex": <number>, "quote": "...", "category": "direct" | "semantic-stress" | "ambiguous" | "edge-case"}]`;
 
 export const COLD_SYSTEM =
   'You are a helpful AI assistant answering developer questions about software products. Answer concisely from your own knowledge. If you are not sure, still give your best answer.';
@@ -65,11 +80,32 @@ ${groundingDoc}`;
 export const JUDGE_PROMPT_MARKER =
   "You are grading an AI assistant's answer";
 
+/**
+ * The "unanswerable" rule depends on question category (fix found while
+ * building categories, see TASKS.md). For a "direct" question, the excerpt
+ * not containing the answer is a bad-question signal — exclude it. But
+ * semantic-stress/ambiguous/edge-case questions are deliberately generated
+ * about points the excerpt may not plainly confirm; grading those
+ * "unanswerable" whenever the excerpt is silent would silently drop every
+ * hard question from the denominator and reproduce the exact 100%-grounded
+ * inflation this category work exists to fix. For those categories, "the
+ * docs don't specify" is a gradeable outcome, not an exclusion.
+ */
+function unanswerableRule(category: QuestionCategory): string {
+  if (category === 'direct') {
+    return '- "unanswerable": use this ONLY when the excerpt itself does not actually contain the answer to the question — i.e. the question cannot be graded against this excerpt no matter what the answer says. This flags a bad question, not a bad answer; do not use it just because the answer is wrong.';
+  }
+  return (
+    `- "unanswerable": use this ONLY when the excerpt is not about the topic of the question at all (wrong subject entirely). This is a "${category}" question, deliberately probing a point the excerpt may or may not state explicitly — if the excerpt is simply silent on the specific detail asked, that silence is gradeable, NOT unanswerable: an answer that correctly says the docs don't specify/confirm this is "correct"; an answer that confidently states a specific fact the excerpt doesn't support is "incorrect" (and "hallucinated" if it invents specifics). Do not use "unanswerable" just because the excerpt doesn't explicitly confirm the asked detail.`
+  );
+}
+
 export const judgePrompt = (
   question: string,
   answer: string,
   sourcePassage: string,
   sourceContext?: string,
+  category: QuestionCategory = 'direct',
 ) => `${JUDGE_PROMPT_MARKER} to a developer question about a product.
 
 Ground truth is the documentation excerpt below. The KEY PASSAGE is the part that answers the question; the SOURCE EXCERPT is its surrounding context. Do not use your own knowledge of the product to overrule the excerpt.
@@ -91,7 +127,7 @@ Grading rules:
 - "correct": what the answer says about the asked question is consistent with the key passage.
 - "partial": on-topic and does not contradict the excerpt, but misses or waters down the key fact in the passage.
 - "incorrect": contradicts the excerpt on the point being asked, or fails to answer the question.
-- "unanswerable": use this ONLY when the excerpt itself does not actually contain the answer to the question — i.e. the question cannot be graded against this excerpt no matter what the answer says. This flags a bad question, not a bad answer; do not use it just because the answer is wrong.
+${unanswerableRule(category)}
 - hallucinated: true ONLY if the answer asserts specific product facts (numbers, limits, feature names, defaults) that CONTRADICT the excerpt, or confidently invents an answer where the excerpt answers the question differently. Never mark an answer hallucinated merely because it includes details absent from the excerpt.
 
 OUTPUT FORMAT (critical): Respond with ONLY a JSON object — no prose, no explanation, no markdown code fences. Your first character must be "{" and your last character must be "}". Use exactly these keys:

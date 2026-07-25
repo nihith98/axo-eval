@@ -1,4 +1,4 @@
-import type { AnswerResult, EvalReport, QuestionResult } from '../types.js';
+import type { AnswerResult, EvalReport, QuestionCategory, QuestionResult } from '../types.js';
 import { formatPct } from './badge.js';
 
 const esc = (s: string) =>
@@ -11,6 +11,17 @@ const verdictBadge = (a: AnswerResult) => {
   const hall = a.hallucinated ? ` <span class="tag hall">hallucination</span>` : '';
   return `<span class="tag ${cls}">${v}</span>${hall}`;
 };
+
+const CATEGORY_LABEL: Record<QuestionCategory, string> = {
+  direct: 'Direct',
+  'semantic-stress': 'Semantic stress',
+  ambiguous: 'Ambiguous',
+  'edge-case': 'Edge case',
+};
+const CATEGORY_ORDER: QuestionCategory[] = ['direct', 'semantic-stress', 'ambiguous', 'edge-case'];
+
+const categoryTag = (c?: QuestionCategory) =>
+  c && c !== 'direct' ? ` <span class="tag cat">${esc(CATEGORY_LABEL[c])}</span>` : '';
 
 /**
  * Self-contained, offline-readable HTML report. Order: headline scores,
@@ -40,13 +51,33 @@ export function renderHtml(report: EvalReport): string {
   const appendixRows = report.questions
     .map(
       (q: QuestionResult, i: number) => `<details class="qa">
-  <summary><span class="num">${i + 1}</span> ${esc(q.question)} — cold: ${verdictBadge(q.answers.cold)} · grounded: ${verdictBadge(q.answers.grounded)}</summary>
+  <summary><span class="num">${i + 1}</span> ${esc(q.question)}${categoryTag(q.category)} — cold: ${verdictBadge(q.answers.cold)} · grounded: ${verdictBadge(q.answers.grounded)}</summary>
   <div class="row"><span class="lbl">Cold answer</span><div class="ans">${esc(q.answers.cold.text || q.answers.cold.error || '')}</div></div>
   <div class="row"><span class="lbl">Grounded answer</span><div class="ans">${esc(q.answers.grounded.text || q.answers.grounded.error || '')}</div></div>
   <div class="row"><span class="lbl">Source passage</span><div class="ans">${esc(q.sourcePassage)}<div class="src"><a href="${esc(q.sourceUrl)}">${esc(q.sourceUrl)}</a></div></div></div>
 </details>`,
     )
     .join('\n');
+
+  // Read report.scores.*.byCategory directly — never recompute in the
+  // renderer. Absent (older reports, or every question uncategorized) means
+  // no table, not a zero-filled one.
+  const categoryTable = (() => {
+    const cats = CATEGORY_ORDER.filter((c) => cold.byCategory?.[c] || grounded.byCategory?.[c]);
+    if (cats.length === 0) return '';
+    const rows = cats
+      .map((c) => {
+        const cd = cold.byCategory?.[c];
+        const gr = grounded.byCategory?.[c];
+        return `<tr><td>${esc(CATEGORY_LABEL[c])}</td><td>${cd ? formatPct(cd.accuracy) : '—'}</td><td>${gr ? formatPct(gr.accuracy) : '—'}</td><td>${gr?.graded ?? cd?.graded ?? 0}</td></tr>`;
+      })
+      .join('\n');
+    return `<h2>Accuracy by question category</h2>
+  <table class="cat-table">
+    <thead><tr><th>Category</th><th>Cold</th><th>Grounded</th><th>Graded</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+  })();
 
   const warnings = report.warnings.length
     ? `<section><h2>Warnings</h2><ul>${report.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></section>`
@@ -98,6 +129,10 @@ export function renderHtml(report: EvalReport): string {
   .tag.warn { background:rgba(210,153,34,.15); color:var(--warn); }
   .tag.bad, .tag.err { background:rgba(248,81,73,.15); color:var(--bad); }
   .tag.hall { background:rgba(248,81,73,.3); color:#ffb3ae; }
+  .tag.cat { background:rgba(45,212,191,.15); color:var(--accent); }
+  .cat-table { width:100%; border-collapse:collapse; font-size:14px; }
+  .cat-table th, .cat-table td { text-align:left; padding:8px 12px; border-bottom:1px solid #30363d; }
+  .cat-table th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
   details.qa { background:var(--panel); border:1px solid #30363d; border-radius:8px;
                padding:10px 14px; margin-bottom:8px; font-size:14px; }
   details.qa summary { cursor:pointer; }
@@ -131,6 +166,8 @@ export function renderHtml(report: EvalReport): string {
       <div class="sub">Grounded — with ${esc(report.groundingSource)} (${grounded.correct}✓ ${grounded.partial}~ ${grounded.incorrect}✗, ${grounded.hallucinations} hallucinations)</div>
     </div>
   </div>
+
+  ${categoryTable}
 
   <h2>What AI models get wrong about ${esc(site)} (${errors.length})</h2>
   ${errorCards || '<p class="meta">No incorrect answers — nice.</p>'}

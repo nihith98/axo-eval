@@ -1,6 +1,31 @@
 /** Verdict assigned by the LLM judge to a single answer. */
 export type Verdict = 'correct' | 'partial' | 'incorrect';
 
+/**
+ * How a question stress-tests the model, beyond "is the answer in the docs"
+ * (IMPROVEMENTS.md #2 — all-obvious questions don't stress-test capability):
+ *  - 'direct'          — answer is stated plainly in the excerpt (the original,
+ *                         only category this pipeline generated).
+ *  - 'semantic-stress' — phrased to invite a plausible-sounding but wrong
+ *                         answer (adjacent feature, similar-sounding term),
+ *                         testing whether the model hallucinates under it.
+ *  - 'ambiguous'        — under-specified in a way the docs actually resolve;
+ *                         tests whether the model guesses or asks/qualifies.
+ *  - 'edge-case'        — boundary condition or undocumented-looking corner
+ *                         case; the docs may state the behavior OR be silent
+ *                         on it — both are gradeable (see judgePrompt).
+ * Optional and defaulted to 'direct' throughout — additive to schema v1, old
+ * reports and small models that ignore the field still work.
+ */
+export type QuestionCategory = 'direct' | 'semantic-stress' | 'ambiguous' | 'edge-case';
+
+export const QUESTION_CATEGORIES: readonly QuestionCategory[] = [
+  'direct',
+  'semantic-stress',
+  'ambiguous',
+  'edge-case',
+];
+
 export type GroundingSource =
   | 'llms-full.txt'
   | 'llms.txt'
@@ -39,6 +64,8 @@ export interface QuestionResult {
   question: string;
   sourceUrl: string;
   sourcePassage: string;
+  /** Defaults to 'direct' when absent (older reports, or a model that ignored the field). */
+  category?: QuestionCategory;
   answers: {
     cold: AnswerResult;
     grounded: AnswerResult;
@@ -56,6 +83,17 @@ export interface ConditionScore {
   graded: number;
   /** answers the judge flagged as unanswerable from the excerpt (D10); not scored */
   unanswerable?: number;
+  /**
+   * Same shape, broken out per question category — lets "direct: 100%,
+   * edge-case: 40%" show up instead of one flat number (IMPROVEMENTS.md #1/#2).
+   * `runEval` always populates this, but a derivation model that ignores the
+   * "category" field yields every question defaulted to 'direct' (see
+   * questions.ts's all-direct warning) — a single-key `{ direct: {...} }`
+   * that equals the flat totals, not a meaningful breakdown. Only actually
+   * absent when a caller invokes `scoreCondition`/`scoreAll` directly without
+   * passing categories at all.
+   */
+  byCategory?: Partial<Record<QuestionCategory, Omit<ConditionScore, 'byCategory'>>>;
 }
 
 /**
@@ -148,6 +186,8 @@ export interface DerivedQuestion {
   sourcePassage: string;
   /** Full chunk the passage came from — wider context for the judge. */
   sourceContext?: string;
+  /** Defaults to 'direct' when the model didn't tag one (see QuestionCategory). */
+  category?: QuestionCategory;
 }
 
 export interface IngestedPage {
