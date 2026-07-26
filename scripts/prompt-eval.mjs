@@ -106,7 +106,7 @@ async function measure(client, buildPrompt, schemaOk, maxTokens, jsonMode = fals
   for (let i = 0; i < samples; i++) {
     let out = '';
     try {
-      out = await client.complete({ prompt: buildPrompt(), maxTokens, jsonMode });
+      ({ text: out } = await client.complete({ prompt: buildPrompt(), maxTokens, jsonMode }));
     } catch (err) {
       failures.push(`call error: ${err.message}`);
       continue;
@@ -178,11 +178,15 @@ if (!onlyRole || onlyRole === 'target') {
   const groundedSys = groundedSystem(CHUNKS.map((c) => c.text).join('\n\n'));
   for (let i = 0; i < samples; i++) {
     const [cold, grounded] = await Promise.all([
-      client.complete({ system: COLD_SYSTEM, prompt: JUDGE_FIXTURE.question, maxTokens: 512 }).catch(() => ''),
-      client.complete({ system: groundedSys, prompt: JUDGE_FIXTURE.question, maxTokens: 512 }).catch(() => ''),
+      client
+        .complete({ system: COLD_SYSTEM, prompt: JUDGE_FIXTURE.question, maxTokens: 512 })
+        .catch(() => ({ text: '' })),
+      client
+        .complete({ system: groundedSys, prompt: JUDGE_FIXTURE.question, maxTokens: 512 })
+        .catch(() => ({ text: '' })),
     ]);
-    if (cold.trim().length > 10) coldOk++;
-    if (grounded.trim().length > 10) groundedOk++;
+    if (cold.text.trim().length > 10) coldOk++;
+    if (grounded.text.trim().length > 10) groundedOk++;
   }
   console.log(`cold answered:     ${pct(coldOk)}`);
   console.log(`grounded answered: ${pct(groundedOk)}`);
