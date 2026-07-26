@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveQuestions } from '../src/pipeline/questions.js';
+import { deriveQuestions } from '../src/pipeline/questions/index.js';
 import { judgeAnswers } from '../src/pipeline/judge.js';
 import { runDualConditions } from '../src/pipeline/runner.js';
 import { QUESTION_PROMPT_MARKER } from '../src/pipeline/prompts.js';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chunkPages, deriveQuestions, productNameFromHost, productNameFromTitle, qualifyQuestion } from '../src/pipeline/questions.js';
+import { chunkPages, deriveQuestions, productNameFromHost, productNameFromTitle, qualifyQuestion } from '../src/pipeline/questions/index.js';
 import { questionPrompt } from '../src/pipeline/prompts.js';
 import type { LlmClient } from '../src/llm/client.js';
 import type { EvalAudit, IngestedPage } from '../src/types.js';

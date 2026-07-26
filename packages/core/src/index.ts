@@ -1,6 +1,6 @@
 import { createClient, defaultModelFor } from './llm/client.js';
 import { ingest } from './ingest/index.js';
-import { deriveQuestions, productNameFromTitle, productNameFromHost } from './pipeline/questions.js';
+import { deriveQuestions, productNameFromTitle, productNameFromHost } from './pipeline/questions/index.js';
 import { planGrounding } from './pipeline/grounding.js';
 import { runDualConditions } from './pipeline/runner.js';
 import { judgeAnswers } from './pipeline/judge.js';
@@ -28,7 +28,7 @@ export { renderBadge, formatPct } from './report/badge.js';
 export { renderMarkdown } from './report/markdown.js';
 export { ingest } from './ingest/index.js';
 export { scoreCondition, scoreAll } from './pipeline/score.js';
-export { qualifyQuestion, productNameFromTitle, productNameFromHost } from './pipeline/questions.js';
+export { qualifyQuestion, productNameFromTitle, productNameFromHost } from './pipeline/questions/index.js';
 export { planGrounding, type GroundingPlan } from './pipeline/grounding.js';
 
 /**
