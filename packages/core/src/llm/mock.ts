@@ -1,4 +1,4 @@
-import type { CompleteParams, LlmClient } from './client.js';
+import type { CompleteParams, CompletionResult, LlmClient } from './client.js';
 import { QUESTION_PROMPT_MARKER } from '../pipeline/prompts.js';
 import { JUDGE_PROMPT_MARKER } from '../pipeline/prompts.js';
 import { QUESTION_CATEGORIES, type QuestionCategory } from '../types.js';
@@ -27,7 +27,11 @@ export class MockClient implements LlmClient {
     this.model = `mock:${behavior}`;
   }
 
-  async complete({ system, prompt }: CompleteParams): Promise<string> {
+  async complete(params: CompleteParams): Promise<CompletionResult> {
+    return { text: this.route(params), finishReason: 'stop' };
+  }
+
+  private route({ system, prompt }: CompleteParams): string {
     if (prompt.includes(QUESTION_PROMPT_MARKER)) {
       // "bad-questions" behavior simulates a provider that returns
       // unparseable output (tests the error-surfacing path).

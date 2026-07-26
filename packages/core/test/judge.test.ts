@@ -25,7 +25,7 @@ function scriptedJudge(replies: string[]): { judge: LlmClient; prompts: string[]
       prompts.push(prompt);
       const r = replies[Math.min(calls, replies.length - 1)];
       calls++;
-      return r;
+      return { text: r };
     },
   };
   return { judge, prompts };
@@ -57,7 +57,7 @@ describe('judgeAnswers', () => {
       model: 'stub',
       complete: async ({ prompt }: CompleteParams) => {
         captured.push(prompt);
-        return JSON.stringify({ verdict: 'correct', hallucinated: false, explanation: 'ok' });
+        return { text: JSON.stringify({ verdict: 'correct', hallucinated: false, explanation: 'ok' }) };
       },
     };
     const questions: DerivedQuestion[] = [
@@ -122,7 +122,7 @@ describe('judge determinism (D11)', () => {
       model: 'stub',
       complete: async ({ temperature }: CompleteParams) => {
         captured.push(temperature);
-        return JSON.stringify({ verdict: 'correct', hallucinated: false, explanation: 'ok' });
+        return { text: JSON.stringify({ verdict: 'correct', hallucinated: false, explanation: 'ok' }) };
       },
     };
     await judgeAnswers(judge, oneQuestion(), oneAnswer());
@@ -173,7 +173,7 @@ describe('judgeAnswers threads question category into the judge prompt', () => {
       model: 'stub',
       complete: async ({ prompt }: CompleteParams) => {
         captured.push(prompt);
-        return JSON.stringify({ verdict: 'correct', hallucinated: false, explanation: 'ok' });
+        return { text: JSON.stringify({ verdict: 'correct', hallucinated: false, explanation: 'ok' }) };
       },
     };
     const questions: DerivedQuestion[] = [

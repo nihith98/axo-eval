@@ -56,7 +56,7 @@ describe('OpenAiCompatClient response_format (json mode)', () => {
       .mockResolvedValueOnce(okResponse('{"verdict":"correct"}'));
 
     const out = await client.complete({ prompt: 'grade this', jsonMode: true });
-    expect(out).toBe('{"verdict":"correct"}');
+    expect(out.text).toBe('{"verdict":"correct"}');
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     // First attempt included the hint; the fallback dropped it.
     expect(bodyOf(fetchSpy.mock.calls[0])).toHaveProperty('response_format');
@@ -85,5 +85,40 @@ describe('OpenAiCompatClient temperature/seed (D11)', () => {
     const body = bodyOf(fetchSpy.mock.calls[0]);
     expect(body).not.toHaveProperty('temperature');
     expect(body).not.toHaveProperty('seed');
+  });
+});
+
+const okResponseWith = (content: string, finish_reason?: string) =>
+  ({
+    ok: true,
+    status: 200,
+    json: async () => ({ choices: [{ message: { content }, finish_reason }] }),
+    text: async () => '',
+  }) as unknown as Response;
+
+describe('OpenAiCompatClient finish_reason', () => {
+  it('returns the text and the provider finish_reason', async () => {
+    const client = await localClient();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(okResponseWith('partial out', 'length'));
+
+    const result = await client.complete({ prompt: 'hi' });
+
+    expect(result.text).toBe('partial out');
+    expect(result.finishReason).toBe('length');
+  });
+
+  it('returns empty text and undefined finishReason when the choice is missing', async () => {
+    const client = await localClient();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [] }),
+      text: async () => '',
+    } as unknown as Response);
+
+    const result = await client.complete({ prompt: 'hi' });
+
+    expect(result.text).toBe('');
+    expect(result.finishReason).toBeUndefined();
   });
 });

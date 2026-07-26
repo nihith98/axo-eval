@@ -8,7 +8,7 @@ const page = (url: string, text: string): IngestedPage => ({ url, text });
 
 const stubClient = (response: string): LlmClient => ({
   model: 'stub',
-  complete: async () => response,
+  complete: async () => ({ text: response }),
 });
 
 // Distinct, low-overlap sentences: within-page chunks stay dissimilar (so they
@@ -359,7 +359,7 @@ describe('deriveQuestions', () => {
       model: 'stub',
       complete: async ({ maxTokens }) => {
         captured.push(maxTokens ?? -1);
-        return JSON.stringify([{ question: 'What is the rate limit?', chunkIndex: 0, quote: RATE }]);
+        return { text: JSON.stringify([{ question: 'What is the rate limit?', chunkIndex: 0, quote: RATE }]) };
       },
     };
     await deriveQuestions(client, pages, 6, [], { contextTokens: 4096 });
@@ -374,7 +374,7 @@ describe('deriveQuestions', () => {
       model: 'stub',
       complete: async ({ prompt }) => {
         promptChars = prompt.length;
-        return JSON.stringify([{ question: 'Q?', chunkIndex: 0, quote: sentence('pg0', 0) }]);
+        return { text: JSON.stringify([{ question: 'Q?', chunkIndex: 0, quote: sentence('pg0', 0) }]) };
       },
     };
     const warnings: string[] = [];
@@ -393,8 +393,8 @@ describe('deriveQuestions', () => {
       model: 'stub',
       complete: async ({ prompt }) => {
         const chunkCount = (prompt.match(/### CHUNK/g) ?? []).length;
-        if (chunkCount > 2) return ''; // empty for oversized prompts
-        return JSON.stringify([{ question: 'What is the rate limit?', chunkIndex: 0, quote: RATE }]);
+        if (chunkCount > 2) return { text: '' }; // empty for oversized prompts
+        return { text: JSON.stringify([{ question: 'What is the rate limit?', chunkIndex: 0, quote: RATE }]) };
       },
     };
     const warnings: string[] = [];
@@ -409,7 +409,7 @@ describe('deriveQuestions', () => {
       model: 'stub',
       complete: async ({ maxTokens }) => {
         captured.push(maxTokens ?? -1);
-        return JSON.stringify([{ question: 'What is the rate limit?', chunkIndex: 0, quote: RATE }]);
+        return { text: JSON.stringify([{ question: 'What is the rate limit?', chunkIndex: 0, quote: RATE }]) };
       },
     };
     await deriveQuestions(client, pages, 6, []);
@@ -422,7 +422,7 @@ describe('deriveQuestions', () => {
       model: 'stub',
       complete: async ({ temperature, seed }) => {
         captured.push({ temperature, seed });
-        return JSON.stringify([{ question: 'What is the rate limit?', chunkIndex: 0, quote: RATE }]);
+        return { text: JSON.stringify([{ question: 'What is the rate limit?', chunkIndex: 0, quote: RATE }]) };
       },
     };
     await deriveQuestions(client, pages, 5, []);

@@ -88,9 +88,9 @@ function styledClient(style: Style): LlmClient {
       const payload = isQuestion ? QUESTIONS_JSON : JUDGE_JSON;
       if (style === 'prose-then-json') {
         // First attempt is unparseable prose; the corrective retry complies.
-        return isRetry ? payload : "I'm sorry, I can't output JSON right now.";
+        return { text: isRetry ? payload : "I'm sorry, I can't output JSON right now." };
       }
-      return wrap(style, payload, isQuestion);
+      return { text: wrap(style, payload, isQuestion) };
     },
   };
 }
@@ -179,7 +179,7 @@ describe('answer budgeting respects the context window (D9)', () => {
       model: 'stub',
       complete: async ({ maxTokens }) => {
         captured.push(maxTokens ?? -1);
-        return 'an answer that comfortably clears the degenerate-answer floor';
+        return { text: 'an answer that comfortably clears the degenerate-answer floor' };
       },
     };
     const { questions } = answersFixture();
@@ -198,7 +198,7 @@ describe('unrecoverable output fails gracefully, not silently', () => {
   // A model that proses on BOTH attempts: no crash, no questions, and a warning
   // that names the parse failure (so the run doesn't hard-fail opaquely).
   function proseAlwaysClient(): LlmClient {
-    return { model: 'prose-always', complete: async () => 'I cannot produce JSON. Sorry!' };
+    return { model: 'prose-always', complete: async () => ({ text: 'I cannot produce JSON. Sorry!' }) };
   }
 
   it('derivation returns nothing and records why', async () => {

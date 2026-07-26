@@ -393,12 +393,12 @@ export async function deriveQuestions(
       // hardened prompt alone reaches ~100% strict JSON on gemma (see
       // scripts/prompt-eval.mjs), and forcing json_mode slightly regressed
       // schema adherence on Ollama-served models.
-      output = await client.complete({
+      ({ text: output } = await client.complete({
         prompt: correctiveUsed ? prompt + JSON_ONLY_RETRY : prompt,
         maxTokens: derivationMaxTokens,
         temperature: opts.temperature ?? 0, // deterministic extraction (D11)
         seed: opts.seed,
-      });
+      }));
     } catch (err) {
       warnings.push(`Question derivation failed: ${(err as Error).message}`);
       if (audit) audit.parsedItemCount = 0;

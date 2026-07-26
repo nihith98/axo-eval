@@ -19,10 +19,22 @@ export interface CompleteParams {
   jsonMode?: boolean;
 }
 
+/** One completion's output plus the provider's stop reason. */
+export interface CompletionResult {
+  text: string;
+  /**
+   * Provider stop reason, verbatim. `"length"` means the reply was cut off by
+   * the output cap — the only signal available that a client-side `--ctx`
+   * assumption disagrees with the endpoint's real context window, since `--ctx`
+   * itself is never sent to the server.
+   */
+  finishReason?: string;
+}
+
 /** All pipeline LLM calls go through this interface. */
 export interface LlmClient {
   readonly model: string;
-  complete(params: CompleteParams): Promise<string>;
+  complete(params: CompleteParams): Promise<CompletionResult>;
 }
 
 export type ModelRole = 'target' | 'questions' | 'judge';
