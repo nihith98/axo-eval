@@ -197,6 +197,36 @@ export interface IngestedPage {
 }
 
 /**
+ * Why one chunk's derivation call ended the way it did. Declared here rather
+ * than in the pipeline because `DerivationCall` (below) records it and `types.ts`
+ * is the leaf module — `pipeline/questions/derive.ts` re-exports it as
+ * `ChunkOutcome`. One definition, so the tally and the audit can never drift.
+ */
+export type DerivationOutcome =
+  | 'ok'
+  | 'empty'
+  | 'unparseable'
+  | 'truncated'
+  | 'quote-too-short'
+  | 'quote-not-in-chunk'
+  | 'near-duplicate'
+  /** The call itself never completed: bad base URL, 401, connection refused. */
+  | 'call-failed';
+
+/** One per-chunk derivation call, captured verbatim for inspection. */
+export interface DerivationCall {
+  chunkIndex: number;
+  url: string;
+  requestedCategory: QuestionCategory;
+  prompt: string;
+  /** Verbatim completion text, captured pre-parse. */
+  rawOutput: string;
+  /** Provider stop reason; "length" means the reply was cut off. */
+  finishReason?: string;
+  outcome: DerivationOutcome;
+}
+
+/**
  * Optional audit sink. `runEval` fills this in-place as it goes, so a caller
  * that passes one can persist exactly what the question-derivation model was
  * fed and what it returned — verbatim — for inspection. Populated even when the
@@ -209,12 +239,8 @@ export interface EvalAudit {
   generatedAt?: string;
   /** Chunks fed to the question model (the derivation input). */
   chunks?: { url: string; text: string }[];
-  /** The exact derivation prompt sent to the model. */
-  derivationPrompt?: string;
-  /** Verbatim LLM completion(s), one entry per attempt (captured pre-parse). */
-  derivationRawOutputs?: string[];
-  /** How many items the model's JSON parsed into (before quality filtering). */
-  parsedItemCount?: number;
+  /** One entry per per-chunk derivation call, in order. */
+  derivationCalls?: DerivationCall[];
   /** Questions that survived derivation + filtering. */
   derivedQuestions?: DerivedQuestion[];
   warnings?: string[];

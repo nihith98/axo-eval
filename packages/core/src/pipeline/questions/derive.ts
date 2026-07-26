@@ -7,6 +7,7 @@ import { qualifyQuestion } from './naming.js';
 import {
   DEFAULTS,
   QUESTION_CATEGORIES,
+  type DerivationOutcome,
   type DerivedQuestion,
   type EvalAudit,
   type IngestedPage,
@@ -70,17 +71,12 @@ export function planChunkBudget(
 }
 
 
-/** Why a chunk produced no question — aggregated into one warning by the caller. */
-export type ChunkOutcome =
-  | 'ok'
-  | 'empty'
-  | 'unparseable'
-  | 'truncated'
-  | 'quote-too-short'
-  | 'quote-not-in-chunk'
-  | 'near-duplicate'
-  /** The call itself never completed: bad base URL, 401, connection refused. */
-  | 'call-failed';
+/**
+ * Why a chunk produced no question — aggregated into one warning by the caller.
+ * Defined in `types.ts` as `DerivationOutcome` because `DerivationCall` records
+ * it; re-exported here under the name the pipeline uses.
+ */
+export type ChunkOutcome = DerivationOutcome;
 
 /** Completion budget for one single-question reply — ~100 tokens of JSON. */
 export const SINGLE_QUESTION_MAX_TOKENS = 512;
@@ -92,6 +88,12 @@ interface ChunkResult {
   returnedCategory?: string;
   /** Transport/provider error text for a 'call-failed' outcome. */
   errorMessage?: string;
+  /** The prompt actually sent (first attempt), for the audit trail. */
+  prompt: string;
+  /** Last completion text seen, verbatim. */
+  rawOutput: string;
+  /** Provider stop reason on the last completion; 'length' means cut off. */
+  finishReason?: string;
 }
 
 /**
@@ -115,6 +117,12 @@ async function deriveOne(
   );
 
   let truncated = false;
+  // Captured pre-parse so the audit shows exactly what the model said, including
+  // on the failure paths where there is nothing else to look at.
+  let rawOutput = '';
+  let finishReason: string | undefined;
+  const trace = () => ({ prompt, rawOutput, finishReason });
+
   for (let attempt = 0; attempt < 2; attempt++) {
     let result: CompletionResult;
     try {
@@ -129,31 +137,37 @@ async function deriveOne(
       // fails every chunk identically. Carry the provider's message up so the
       // zero-question warning can name the real cause instead of reporting
       // "no usable question came back" for what was never a model reply.
-      return { outcome: 'call-failed', errorMessage: (err as Error).message };
+      return { outcome: 'call-failed', errorMessage: (err as Error).message, ...trace() };
     }
+    rawOutput = result.text;
+    finishReason = result.finishReason;
     if (result.finishReason === 'length') truncated = true;
     const raw = parseSingleQuestion(result.text);
     if (!raw) {
       if (attempt === 0) continue; // one corrective retry
-      if (truncated) return { outcome: 'truncated' };
-      return { outcome: result.text.trim().length === 0 ? 'empty' : 'unparseable' };
+      if (truncated) return { outcome: 'truncated', ...trace() };
+      return {
+        outcome: result.text.trim().length === 0 ? 'empty' : 'unparseable',
+        ...trace(),
+      };
     }
 
     const quote = raw.quote.trim();
     if (quote.length < minQuoteChars) {
-      return { outcome: 'quote-too-short', returnedCategory: raw.category };
+      return { outcome: 'quote-too-short', returnedCategory: raw.category, ...trace() };
     }
     // The quote must actually come from the chunk we sent. Previously this was
     // attribution (find whichever chunk contains it, because models misnumber);
     // with one chunk per call it is validation — a quote that isn't here was
     // invented, and there is no ground truth to judge against.
     if (!normalize(chunk.text).includes(normalize(quote))) {
-      return { outcome: 'quote-not-in-chunk', returnedCategory: raw.category };
+      return { outcome: 'quote-not-in-chunk', returnedCategory: raw.category, ...trace() };
     }
 
     return {
       outcome: 'ok',
       returnedCategory: raw.category,
+      ...trace(),
       question: {
         // Ensure the question names the product so the cold condition isn't
         // handicapped by an under-specified "the API"/"the platform" (D12).
@@ -165,7 +179,7 @@ async function deriveOne(
       },
     };
   }
-  return { outcome: truncated ? 'truncated' : 'unparseable' };
+  return { outcome: truncated ? 'truncated' : 'unparseable', ...trace() };
 }
 
 /**
@@ -197,6 +211,8 @@ export async function deriveQuestions(
   const questions: DerivedQuestion[] = [];
   const seen = new Set<string>();
   const seenSets: Set<string>[] = [];
+  const outcomes: ChunkOutcome[] = [];
+  if (audit) audit.derivationCalls = [];
   let attempted = 0;
   let callsFailed = 0;
   let firstError: string | undefined;
@@ -211,6 +227,20 @@ export async function deriveQuestions(
     const category = QUESTION_CATEGORIES[i % QUESTION_CATEGORIES.length];
     const result = await deriveOne(client, chunk, category, opts, minQuoteChars);
     attempted++;
+    // One audit entry per call, recorded with the disposition the caller
+    // actually settled on ('near-duplicate' is decided here, not in deriveOne).
+    const record = (outcome: ChunkOutcome) => {
+      outcomes.push(outcome);
+      audit?.derivationCalls?.push({
+        chunkIndex: i,
+        url: chunk.url,
+        requestedCategory: category,
+        prompt: result.prompt,
+        rawOutput: result.rawOutput,
+        finishReason: result.finishReason,
+        outcome,
+      });
+    };
     if (result.outcome === 'call-failed') {
       callsFailed++;
       firstError ??= result.errorMessage;
@@ -221,13 +251,20 @@ export async function deriveQuestions(
       categoryReplies++;
       if (result.returnedCategory.toLowerCase().trim() !== category) categoryMismatches++;
     }
-    if (result.outcome !== 'ok' || !result.question) continue;
+    if (result.outcome !== 'ok' || !result.question) {
+      // An 'ok' outcome with no question still produced nothing; record the
+      // disposition, not the label, or the shortfall tally undercounts.
+      record(result.outcome === 'ok' ? 'empty' : result.outcome);
+      continue;
+    }
 
     const key = normalize(result.question.question);
     const set = wordSet(result.question.question);
     if (seen.has(key) || seenSets.some((s) => jaccard(s, set) > QUESTION_SIMILARITY_THRESHOLD)) {
+      record('near-duplicate');
       continue;
     }
+    record('ok');
     seen.add(key);
     seenSets.push(set);
     questions.push(result.question);
@@ -241,6 +278,36 @@ export async function deriveQuestions(
       `The question model returned a different category than requested on ` +
         `${categoryMismatches} of ${categoryReplies} chunk(s); byCategory reflects requested ` +
         `categories and may overstate question difficulty. Try a stronger --question-model.`,
+    );
+  }
+
+  // A run that quietly derives 2 of 8 and reports a confident delta from n=2 is
+  // worse than one that fails: the numbers look authoritative. Always say what
+  // the count rests on.
+  if (questions.length < maxQuestions) {
+    const failed = outcomes.filter((o) => o !== 'ok');
+    const tally = [...new Set(failed)]
+      .map((o) => `${failed.filter((f) => f === o).length} ${o}`)
+      .join(', ');
+    warnings.push(
+      `Derived ${questions.length} of ${maxQuestions} requested questions from ` +
+        `${chunks.length} chunk(s).` +
+        (failed.length ? ` ${failed.length} chunk(s) yielded nothing: ${tally}.` : '') +
+        // Named whenever *any* call failed, not only when all did: a partial
+        // transport failure otherwise discards the one fact that explains it.
+        (callsFailed > 0 ? ` First call failure: ${firstError ?? 'unknown error'}.` : ''),
+    );
+  }
+
+  // finish_reason=length is the only available signal that --ctx disagrees with
+  // the endpoint's real window, since --ctx is never sent to the server.
+  const cutOff = outcomes.filter((o) => o === 'truncated').length;
+  if (cutOff > 0) {
+    warnings.push(
+      `${cutOff} question-model reply/replies were cut off by the server's output limit ` +
+        `(finish_reason=length). Your --ctx setting may exceed the endpoint's actual context ` +
+        `window (Ollama's num_ctx defaults to 4096 and counts the prompt). Lower --chunk-size ` +
+        `or raise the server's context window.`,
     );
   }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { deriveQuestions, parseSingleQuestion } from '../src/pipeline/questions/derive.js';
 import { singleQuestionPrompt, SINGLE_QUESTION_MARKER } from '../src/pipeline/prompts.js';
 import type { LlmClient } from '../src/llm/client.js';
-import type { IngestedPage } from '../src/types.js';
+import type { EvalAudit, IngestedPage } from '../src/types.js';
 
 const OBJ = { question: 'What is the rate limit?', quote: 'The limit is 120 rpm.', category: 'direct' };
 
@@ -290,5 +290,129 @@ describe('category assignment is verified, not assumed', () => {
     const warnings: string[] = [];
     await deriveQuestions(perChunkClient(), pages, 4, warnings);
     expect(warnings.some((x) => x.includes('different category than requested'))).toBe(false);
+  });
+});
+
+describe('shortfall is reported, never silent', () => {
+  const pages = [page('https://e.com/a', prose('aay', 60)), page('https://e.com/b', prose('bee', 60))];
+
+  it('names the shortfall and the reasons behind it', async () => {
+    const alwaysProse: LlmClient = {
+      model: 'prose',
+      complete: async () => ({ text: 'I cannot produce JSON.', finishReason: 'stop' }),
+    };
+    const warnings: string[] = [];
+    const questions = await deriveQuestions(alwaysProse, pages, 6, warnings);
+    expect(questions).toHaveLength(0);
+    const w = warnings.find((x) => x.startsWith('Derived 0 of 6'));
+    expect(w).toBeDefined();
+    expect(w).toContain('unparseable');
+  });
+
+  it('warns specifically when the server cut the reply off', async () => {
+    const cutOff: LlmClient = {
+      model: 'cut-off',
+      complete: async () => ({
+        text: '{"question": "What tests run?", "quote": "Domain and MX record verific',
+        finishReason: 'length',
+      }),
+    };
+    const warnings: string[] = [];
+    await deriveQuestions(cutOff, pages, 4, warnings);
+    const w = warnings.find((x) => x.includes('finish_reason=length'));
+    expect(w).toBeDefined();
+    expect(w).toContain('--ctx');
+  });
+
+  it('says nothing about a shortfall when the target was met', async () => {
+    const warnings: string[] = [];
+    await deriveQuestions(perChunkClient(), pages, 3, warnings);
+    expect(warnings.some((x) => x.startsWith('Derived '))).toBe(false);
+  });
+
+  it('surfaces the transport error even when only some calls failed', async () => {
+    // The all-failed warning only names the error when every call failed. A
+    // partly-reachable endpoint used to discard the one fact that explains it.
+    let n = 0;
+    const partlyDead: LlmClient = {
+      model: 'partly-dead',
+      complete: async () => {
+        n++;
+        if (n === 1) throw new Error('connect ECONNREFUSED 127.0.0.1:11434');
+        return { text: 'I cannot produce JSON.', finishReason: 'stop' };
+      },
+    };
+    const warnings: string[] = [];
+    const questions = await deriveQuestions(partlyDead, pages, 4, warnings);
+    expect(questions).toHaveLength(0);
+    const shortfall = warnings.find((w) => w.startsWith('Derived 0 of 4'));
+    expect(shortfall).toContain('1 call-failed');
+    expect(shortfall).toContain('ECONNREFUSED');
+    // Task 5's all-failed warning still applies only when every call failed.
+    expect(warnings.find((w) => w.startsWith('Question derivation failed'))).toContain(
+      'no usable question came back',
+    );
+  });
+
+  it('records one audit entry per chunk call, in order and verbatim', async () => {
+    const outputs: string[] = [];
+    const inner = perChunkClient();
+    const capturing: LlmClient = {
+      model: 'capturing',
+      complete: async (params) => {
+        const result = await inner.complete(params);
+        outputs.push(result.text);
+        return result;
+      },
+    };
+    const audit: EvalAudit = {};
+    await deriveQuestions(capturing, pages, 3, [], {}, audit);
+    expect(audit.derivationCalls).toBeDefined();
+    const calls = audit.derivationCalls!;
+    expect(calls.length).toBe(3);
+    expect(calls.map((c) => c.chunkIndex)).toEqual([0, 1, 2]);
+    expect(calls.map((c) => c.outcome)).toEqual(['ok', 'ok', 'ok']);
+    // The categories the pipeline requested, round-robin — not what came back.
+    expect(calls.map((c) => c.requestedCategory)).toEqual([
+      'direct',
+      'semantic-stress',
+      'ambiguous',
+    ]);
+    // Verbatim: the audit must show exactly what the model said, pre-parse.
+    expect(calls.map((c) => c.rawOutput)).toEqual(outputs);
+    for (const c of calls) {
+      expect(c.prompt).toContain(SINGLE_QUESTION_MARKER);
+      expect(c.finishReason).toBe('stop');
+      expect([pages[0].url, pages[1].url]).toContain(c.url);
+    }
+  });
+
+  it('records a dropped near-duplicate as such', async () => {
+    let n = 0;
+    const nearDup: LlmClient = {
+      model: 'near-dup',
+      complete: async ({ prompt }) => {
+        const body =
+          prompt.match(/DOCUMENTATION EXCERPT \(source: [^)]+\):\n([\s\S]*?)\n\nRules:/)?.[1] ?? '';
+        const quote = body.trim().split(/(?<=\.)\s+/).slice(0, 2).join(' ');
+        n++;
+        return {
+          text: JSON.stringify({
+            question: `How does authentication rotation configuration behave here exactly number ${n}?`,
+            quote,
+            category: 'direct',
+          }),
+          finishReason: 'stop',
+        };
+      },
+    };
+    const audit: EvalAudit = {};
+    const warnings: string[] = [];
+    const questions = await deriveQuestions(nearDup, pages, 4, warnings, {}, audit);
+    expect(questions).toHaveLength(1);
+    const outcomes = audit.derivationCalls!.map((c) => c.outcome);
+    expect(outcomes[0]).toBe('ok');
+    expect(outcomes.filter((o) => o === 'near-duplicate')).toHaveLength(5);
+    expect(warnings.find((w) => w.startsWith('Derived 1 of 4'))).toContain('5 near-duplicate');
   });
 });

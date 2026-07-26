@@ -89,7 +89,13 @@ export async function runEval(
     // Surface the collected cause(s) — a bare message here made real
     // failures (bad key, wrong endpoint, unparseable output) undebuggable.
     const causes = warnings.filter(
-      (w) => w.startsWith('Question derivation') || w.startsWith('Dropped question'),
+      (w) =>
+        w.startsWith('Question derivation') ||
+        w.startsWith('Dropped question') ||
+        // The shortfall warning carries the per-outcome tally — the only thing
+        // that says *why* nothing came back. Dropping it here would leave the
+        // hard-fail message as vague as it was before Task 8.
+        w.startsWith('Derived '),
     );
     throw new Error(
       `Question derivation produced no usable questions.${causes.length ? ` Cause: ${causes.join(' | ')}` : ''}`,
