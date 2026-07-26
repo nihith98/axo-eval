@@ -189,6 +189,39 @@ describe('deriveQuestions makes one call per chunk', () => {
   });
 });
 
+describe('near-duplicate questions are dropped', () => {
+  const pages = [page('https://e.com/a', prose('aay', 60)), page('https://e.com/b', prose('bee', 60))];
+
+  it('drops a question that only differs from a kept one by a word', async () => {
+    let n = 0;
+    const nearDup: LlmClient = {
+      model: 'near-dup',
+      complete: async ({ prompt }) => {
+        const body =
+          prompt.match(/DOCUMENTATION EXCERPT \(source: [^)]+\):\n([\s\S]*?)\n\nRules:/)?.[1] ?? '';
+        const quote = body.trim().split(/(?<=\.)\s+/).slice(0, 2).join(' ');
+        n++;
+        // Same question every time apart from a trailing token.
+        return {
+          text: JSON.stringify({
+            question: `How does authentication rotation configuration behave here exactly number ${n}?`,
+            quote,
+            category: 'direct',
+          }),
+          finishReason: 'stop',
+        };
+      },
+    };
+    const questions = await deriveQuestions(nearDup, pages, 4, []);
+    expect(questions).toHaveLength(1);
+  });
+
+  it('keeps genuinely distinct questions', async () => {
+    const questions = await deriveQuestions(perChunkClient(), pages, 4, []);
+    expect(questions.length).toBeGreaterThan(1);
+  });
+});
+
 describe('category assignment is verified, not assumed', () => {
   const pages = [page('https://e.com/a', prose('aay', 60)), page('https://e.com/b', prose('bee', 60))];
 

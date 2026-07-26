@@ -2,7 +2,7 @@ import type { CompletionResult, LlmClient } from '../../llm/client.js';
 import { extractJson, extractJsonObjects } from '../../llm/client.js';
 import { JSON_ONLY_RETRY, singleQuestionPrompt } from '../prompts.js';
 import { planCompletion } from '../budget.js';
-import { chunkPages, normalize, type Chunk, type ChunkingOptions } from './chunking.js';
+import { chunkPages, jaccard, normalize, wordSet, type Chunk, type ChunkingOptions } from './chunking.js';
 import { qualifyQuestion } from './naming.js';
 import {
   DEFAULTS,
@@ -26,6 +26,13 @@ export interface RawQuestion {
  * single chunk failure guarantees the question target is missed.
  */
 export const CHUNK_MARGIN = 1.5;
+
+/**
+ * Content-word overlap above which two questions are the same question. Matches
+ * the chunk-similarity threshold: independent per-chunk calls over shared
+ * boilerplate produce near-identical questions that exact matching misses.
+ */
+export const QUESTION_SIMILARITY_THRESHOLD = 0.8;
 
 /**
  * Size the chunk budget from the question target instead of configuring the two
@@ -189,6 +196,7 @@ export async function deriveQuestions(
 
   const questions: DerivedQuestion[] = [];
   const seen = new Set<string>();
+  const seenSets: Set<string>[] = [];
   let attempted = 0;
   let callsFailed = 0;
   let firstError: string | undefined;
@@ -216,8 +224,12 @@ export async function deriveQuestions(
     if (result.outcome !== 'ok' || !result.question) continue;
 
     const key = normalize(result.question.question);
-    if (seen.has(key)) continue;
+    const set = wordSet(result.question.question);
+    if (seen.has(key) || seenSets.some((s) => jaccard(s, set) > QUESTION_SIMILARITY_THRESHOLD)) {
+      continue;
+    }
     seen.add(key);
+    seenSets.push(set);
     questions.push(result.question);
   }
 
