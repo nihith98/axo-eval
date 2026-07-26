@@ -518,4 +518,17 @@ describe('deriveQuestions', () => {
     expect(questions[0].sourceContext!.length).toBeGreaterThan(questions[0].sourcePassage.length);
     expect(questions[0].sourceContext).toContain('rate limit');
   });
+
+  it('derives the full requested count when the docs have enough content', async () => {
+    // Five distinct pages, each long enough for several chunks. MockClient
+    // returns one question per chunk, so the only thing that can cap the
+    // result below 8 is the chunk budget.
+    const { MockClient } = await import('../src/llm/mock.js');
+    const site = Array.from({ length: 5 }, (_, p) =>
+      page(`https://e.com/p${p}`, prose(`page${p}`, 60)),
+    );
+    const warnings: string[] = [];
+    const questions = await deriveQuestions(new MockClient(), site, 8, warnings);
+    expect(questions).toHaveLength(8);
+  });
 });

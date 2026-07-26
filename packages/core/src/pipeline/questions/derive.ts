@@ -22,6 +22,48 @@ interface RawQuestion {
 
 const CATEGORY_SET = new Set<string>(QUESTION_CATEGORIES);
 
+/**
+ * Chunks derived per requested question. The surplus absorbs chunks that yield
+ * nothing (unparseable reply, quote too short, near-duplicate); without it any
+ * single chunk failure guarantees the question target is missed.
+ */
+export const CHUNK_MARGIN = 1.5;
+
+/**
+ * Size the chunk budget from the question target instead of configuring the two
+ * independently. Previously `--questions 8` against a 5-chunk budget was
+ * unreachable by construction — one question per chunk caps at 5 — and nothing
+ * compared the numbers. Explicit `--max-chunks` / `--chunks-per-page` still win
+ * (consistent with how presets behave), but now say so when they cap the run
+ * below what was asked for.
+ */
+export function planChunkBudget(
+  maxQuestions: number,
+  pageCount: number,
+  opts: ChunkingOptions,
+): { maxChunks: number; maxChunksPerPage: number; warnings: string[] } {
+  const pages = Math.max(1, pageCount);
+  const targetChunks = Math.ceil(maxQuestions * CHUNK_MARGIN);
+  const maxChunks = opts.maxChunks ?? targetChunks;
+  const maxChunksPerPage = opts.maxChunksPerPage ?? Math.max(1, Math.ceil(targetChunks / pages));
+
+  const warnings: string[] = [];
+  if (opts.maxChunks !== undefined && opts.maxChunks < maxQuestions) {
+    warnings.push(
+      `--max-chunks ${opts.maxChunks} caps derivation at ${opts.maxChunks} question(s), ` +
+        `below the ${maxQuestions} requested. Raise --max-chunks or lower --questions.`,
+    );
+  }
+  if (opts.maxChunksPerPage !== undefined && opts.maxChunksPerPage * pages < maxQuestions) {
+    warnings.push(
+      `--chunks-per-page ${opts.maxChunksPerPage} across ${pages} page(s) caps derivation at ` +
+        `${opts.maxChunksPerPage * pages} question(s), below the ${maxQuestions} requested. ` +
+        `Raise --chunks-per-page / --pages, or lower --questions.`,
+    );
+  }
+  return { maxChunks, maxChunksPerPage, warnings };
+}
+
 /** Small/instruction-weak models drop or mis-tag "category" (D8); fall back to 'direct'. */
 function normalizeCategory(raw: unknown): QuestionCategory {
   const c = String(raw ?? '').toLowerCase().trim();
@@ -93,7 +135,13 @@ export async function deriveQuestions(
   const minQuoteChars = opts.minQuoteChars ?? DEFAULTS.minQuoteChars;
   const contextTokens = opts.contextTokens;
   const productName = opts.productName;
-  let chunks = chunkPages(pages, opts);
+  const budget = planChunkBudget(maxQuestions, pages.length, opts);
+  warnings.push(...budget.warnings);
+  let chunks = chunkPages(pages, {
+    ...opts,
+    maxChunks: budget.maxChunks,
+    maxChunksPerPage: budget.maxChunksPerPage,
+  });
   if (chunks.length === 0) {
     if (audit) audit.chunks = [];
     return [];

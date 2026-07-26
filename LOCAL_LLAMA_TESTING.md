@@ -79,8 +79,8 @@ npx axo-eval run https://docs.example.com \
   --preset local-small
 ```
 
-`local-small` sets: `questions=6`, `pages=10`, `chunk-size=800`, `max-chunks=5`,
-`chunks-per-page=1`, `grounding-chars=3000`, `ctx=4096`.
+`local-small` sets: `questions=6`, `pages=10`, `chunk-size=800`,
+`grounding-chars=3000`, `ctx=4096`. The chunk budget derives from `--questions`.
 
 ## Zero-setup sanity check (no LLM, no network cost)
 
