@@ -324,6 +324,55 @@ describe('shortfall is reported, never silent', () => {
     expect(w).toContain('--ctx');
   });
 
+  it('warns about the cut even when the salvage parser rescued the reply', async () => {
+    // extractJsonObjects exists to salvage truncated envelopes, so a cut reply
+    // often still parses — and then comes back as quote-not-in-chunk, never as
+    // the 'truncated' outcome. Keying the --ctx advice off that outcome made it
+    // fire or not depending on where the cut happened to land, which is the D9
+    // scenario the warning exists for.
+    const salvaged: LlmClient = {
+      model: 'salvaged',
+      complete: async () => ({
+        text: JSON.stringify({
+          question: 'What is invented?',
+          quote: 'This sentence appears in none of the supplied documentation chunks at all.',
+          category: 'direct',
+        }),
+        finishReason: 'length',
+      }),
+    };
+    const warnings: string[] = [];
+    const audit: EvalAudit = {};
+    const questions = await deriveQuestions(salvaged, pages, 4, warnings, {}, audit);
+    expect(questions).toHaveLength(0);
+    // The outcome is emphatically NOT 'truncated' — that is the point.
+    expect(audit.derivationCalls!.map((c) => c.outcome)).not.toContain('truncated');
+    expect(audit.derivationCalls!.every((c) => c.finishReason === 'length')).toBe(true);
+    const w = warnings.find((x) => x.includes('finish_reason=length'));
+    expect(w).toBeDefined();
+    expect(w).toContain('--ctx');
+  });
+
+  it('warns about the cut even when a usable question survived it', async () => {
+    // A question built from a clipped reply is arguably more worth flagging,
+    // not less: it looks clean and the numbers it feeds look authoritative.
+    const inner = perChunkClient();
+    const cutButUsable: LlmClient = {
+      model: 'cut-but-usable',
+      complete: async (params) => ({ ...(await inner.complete(params)), finishReason: 'length' }),
+    };
+    const warnings: string[] = [];
+    const audit: EvalAudit = {};
+    const questions = await deriveQuestions(cutButUsable, pages, 3, warnings, {}, audit);
+    expect(questions).toHaveLength(3);
+    expect(audit.derivationCalls!.map((c) => c.outcome)).toEqual(['ok', 'ok', 'ok']);
+    const w = warnings.find((x) => x.includes('finish_reason=length'));
+    expect(w).toBeDefined();
+    expect(w).toContain('--ctx');
+    // The target was met, so the shortfall warning must stay silent.
+    expect(warnings.some((x) => x.startsWith('Derived '))).toBe(false);
+  });
+
   it('says nothing about a shortfall when the target was met', async () => {
     const warnings: string[] = [];
     await deriveQuestions(perChunkClient(), pages, 3, warnings);

@@ -229,6 +229,15 @@ export async function deriveQuestions(
   let firstError: string | undefined;
   let categoryReplies = 0;
   let categoryMismatches = 0;
+  /**
+   * Replies the server cut off, counted from finish_reason rather than from the
+   * 'truncated' outcome. A cut reply frequently still parses — extractJsonObjects
+   * exists to salvage exactly that — and then lands as quote-not-in-chunk or even
+   * ok, so keying the --ctx advice off the outcome made it fire or not depending
+   * on where the cut happened to land. The cut itself is the evidence that --ctx
+   * disagrees with the endpoint, whatever the parser rescued.
+   */
+  let repliesCutOff = 0;
 
   for (const [i, chunk] of chunks.entries()) {
     if (questions.length >= maxQuestions) break;
@@ -238,6 +247,7 @@ export async function deriveQuestions(
     const category = QUESTION_CATEGORIES[i % QUESTION_CATEGORIES.length];
     const result = await deriveOne(client, chunk, category, opts, minQuoteChars);
     attempted++;
+    if (result.finishReason === 'length') repliesCutOff++;
     // One audit entry per call, recorded with the disposition the caller
     // actually settled on ('near-duplicate' is decided here, not in deriveOne).
     const record = (outcome: ChunkOutcome) => {
@@ -312,10 +322,9 @@ export async function deriveQuestions(
 
   // finish_reason=length is the only available signal that --ctx disagrees with
   // the endpoint's real window, since --ctx is never sent to the server.
-  const cutOff = outcomes.filter((o) => o === 'truncated').length;
-  if (cutOff > 0) {
+  if (repliesCutOff > 0) {
     warnings.push(
-      `${cutOff} question-model reply/replies were cut off by the server's output limit ` +
+      `${repliesCutOff} question-model reply/replies were cut off by the server's output limit ` +
         `(finish_reason=length). Your --ctx setting may exceed the endpoint's actual context ` +
         `window (Ollama's num_ctx defaults to 4096 and counts the prompt). Lower --chunk-size ` +
         `or raise the server's context window.`,
