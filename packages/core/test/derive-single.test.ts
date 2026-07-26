@@ -188,3 +188,44 @@ describe('deriveQuestions makes one call per chunk', () => {
     expect(questions).toHaveLength(0);
   });
 });
+
+describe('category assignment is verified, not assumed', () => {
+  const pages = [page('https://e.com/a', prose('aay', 60)), page('https://e.com/b', prose('bee', 60))];
+
+  it('assigns categories round-robin across chunks', async () => {
+    const questions = await deriveQuestions(perChunkClient(), pages, 4, []);
+    expect(questions.map((q) => q.category)).toEqual([
+      'direct',
+      'semantic-stress',
+      'ambiguous',
+      'edge-case',
+    ]);
+  });
+
+  it('warns when the model ignores the requested category on most chunks', async () => {
+    // Always echoes "direct", whatever was asked for.
+    const stubborn: LlmClient = {
+      model: 'stubborn',
+      complete: async ({ prompt }) => {
+        const body =
+          prompt.match(/DOCUMENTATION EXCERPT \(source: [^)]+\):\n([\s\S]*?)\n\nRules:/)?.[1] ?? '';
+        const quote = body.trim().split(/(?<=\.)\s+/).slice(0, 2).join(' ');
+        return {
+          text: JSON.stringify({ question: `Q about ${quote.slice(0, 20)}?`, quote, category: 'direct' }),
+          finishReason: 'stop',
+        };
+      },
+    };
+    const warnings: string[] = [];
+    await deriveQuestions(stubborn, pages, 4, warnings);
+    const w = warnings.find((x) => x.includes('different category than requested'));
+    expect(w).toBeDefined();
+    expect(w).toContain('byCategory reflects requested categories');
+  });
+
+  it('does not warn when the model complies', async () => {
+    const warnings: string[] = [];
+    await deriveQuestions(perChunkClient(), pages, 4, warnings);
+    expect(warnings.some((x) => x.includes('different category than requested'))).toBe(false);
+  });
+});

@@ -192,6 +192,8 @@ export async function deriveQuestions(
   let attempted = 0;
   let callsFailed = 0;
   let firstError: string | undefined;
+  let categoryReplies = 0;
+  let categoryMismatches = 0;
 
   for (const [i, chunk] of chunks.entries()) {
     if (questions.length >= maxQuestions) break;
@@ -205,12 +207,29 @@ export async function deriveQuestions(
       callsFailed++;
       firstError ??= result.errorMessage;
     }
+    // Denominator is chunks that returned a parseable question — a chunk that
+    // failed outright says nothing about category compliance.
+    if (result.returnedCategory !== undefined) {
+      categoryReplies++;
+      if (result.returnedCategory.toLowerCase().trim() !== category) categoryMismatches++;
+    }
     if (result.outcome !== 'ok' || !result.question) continue;
 
     const key = normalize(result.question.question);
     if (seen.has(key)) continue;
     seen.add(key);
     questions.push(result.question);
+  }
+
+  // The stored label is the category the pipeline *requested*. That is honest
+  // only while the model actually complies; when it doesn't, byCategory shows a
+  // difficulty mix the questions don't have. Say so rather than let it pass.
+  if (categoryReplies > 0 && categoryMismatches > categoryReplies / 2) {
+    warnings.push(
+      `The question model returned a different category than requested on ` +
+        `${categoryMismatches} of ${categoryReplies} chunk(s); byCategory reflects requested ` +
+        `categories and may overstate question difficulty. Try a stronger --question-model.`,
+    );
   }
 
   if (questions.length === 0) {
