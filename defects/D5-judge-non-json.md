@@ -1,11 +1,11 @@
 # D5 — Judge returns non-JSON on small local models, silently zeroing the score
 
-- **Status:** fixed (pending release)
+- **Status:** fixed
 - **Severity:** high (whole run scores 0/0 with no obvious cause)
 - **Area:** `packages/core` — `pipeline/judge.ts`, `pipeline/prompts.ts`, `llm/openai.ts`, `index.ts`
 - **Reported:** 2026-07-22 — surfaced by the new audit trail (see [D4](D4-llm-output-not-auditable.md)) during a live
   `gemma4-gpu:latest` run against https://docs.stripe.com/
-- **Fixed in:** 0.1.3 (pending)
+- **Fixed in:** 0.1.3
 
 ## Symptom
 A run completes but every answer is ungraded:

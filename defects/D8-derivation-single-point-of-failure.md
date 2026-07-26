@@ -1,10 +1,10 @@
 # D8 — Question derivation is a single point of failure; recoverable JSON is discarded and kills the whole run
 
-- **Status:** fixed (pending release)
+- **Status:** fixed
 - **Severity:** high (57% run-fatality on a small local model — the eval is unusable without babysitting)
 - **Area:** `packages/core` — `pipeline/questions.ts`, `llm/client.ts` (`extractJson`)
 - **Reported:** 2026-07-24 — 0.1.3 local-model run matrix (`E:\Fable5\eval_reports\0.1.3\`)
-- **Fixed in:** 0.1.4 (pending)
+- **Fixed in:** 0.1.4
 
 ## Fix (0.1.4)
 `llm/client.ts` gained `extractJsonObjects()` — harvests every balanced top-level `{…}`

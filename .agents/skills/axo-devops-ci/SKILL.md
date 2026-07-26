@@ -22,7 +22,7 @@ Distribution *is* the product strategy: `npx axo-eval` must work cold, the GitHu
 
 ## Packaging rules
 
-- Publishable packages: `axo-eval` (CLI, has `bin`) and `@axo/core`. CLI depends on the published core version — before publishing CLI, publish core.
+- Only `axo-eval` (the CLI) is actually published to npm. `@axo/core` is **not published** (`npm view @axo/core` 404s) and is not an npm dependency of the CLI — `packages/cli`'s build step (`tsc -b && esbuild src/cli.ts --bundle ...`) bundles core straight from its TS source via the workspace project reference, so there's nothing to publish separately. Don't add `@axo/core` as a runtime dependency in `packages/cli/package.json`; that would require actually publishing it first.
 - `files` allowlist in each package.json; never ship tests/fixtures.
 - Node engine `>=20`. No postinstall scripts (npx trust).
 
@@ -41,9 +41,9 @@ Distribution *is* the product strategy: `npx axo-eval` must work cold, the GitHu
 
 1. `npm test` + `npm run build` green
 2. `npm pack` CLI, install in temp dir, `axo-eval run --mock` works
-3. Bump versions (core first), publish core → publish CLI
+3. Bump versions in all three workspace `package.json`s (core, cli, playground — kept in lockstep even though only cli publishes), publish `axo-eval` (the only publishable package)
 4. Tag `vX.Y.Z`, move `v1` tag, GitHub release with changelog
-5. Verify `npx axo-eval@latest --version` from a clean machine/dir
+5. Verify `npx axo-eval@latest run https://hono.dev --mock` from a clean machine/dir (there is no `--version` flag — only `-h`/`--help`)
 
 ## Leaderboard batch runbook
 

@@ -9,3 +9,7 @@ axo-eval-report/
 results/
 test-runs/
 TASKS.md
+*.tgz
+.claudian/
+.claudian-api/
+.obsidian/

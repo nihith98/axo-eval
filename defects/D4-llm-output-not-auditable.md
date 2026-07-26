@@ -1,10 +1,10 @@
 # D4 — LLM output was not auditable (no record of what the model actually returned)
 
-- **Status:** fixed (pending release)
+- **Status:** fixed
 - **Severity:** medium (debugging model-output problems meant guessing)
 - **Area:** `packages/core` — `index.ts`, `pipeline/questions.ts`, `types.ts`; `packages/cli` — `cli.ts`
 - **Reported:** 2026-07-22
-- **Fixed in:** 0.1.3 (pending)
+- **Fixed in:** 0.1.3
 
 ## Symptom
 When a run produced no/odd questions there was no way to see what the model was

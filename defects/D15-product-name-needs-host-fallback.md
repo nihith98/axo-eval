@@ -1,10 +1,10 @@
 # D15 — D12 product-naming is inactive when the site title isn't extracted
 
-- **Status:** fixed (pending release)
+- **Status:** fixed
 - **Severity:** low (cold condition slightly less fair than intended; runs still succeed)
 - **Area:** `packages/core` — `pipeline/questions.ts`, `index.ts`
 - **Reported:** 2026-07-24 — found by the 0.1.4 matrix (docs.stripe.com had no extracted title)
-- **Fixed in:** 0.1.4 (pending)
+- **Fixed in:** 0.1.4
 
 ## Symptom
 D12 is supposed to make every question name the product so the cold condition isn't handicapped. On
