@@ -206,7 +206,18 @@ export async function deriveQuestions(
     maxChunksPerPage: budget.maxChunksPerPage,
   });
   if (audit) audit.chunks = chunks.map((c) => ({ url: c.url, text: c.text }));
-  if (chunks.length === 0) return [];
+  if (chunks.length === 0) {
+    // The one path where the user has least to go on: no call was ever made, so
+    // no per-chunk outcome exists to tally. Returning silently here left the
+    // hard-fail message bare — the exact silence this warning set exists to end.
+    if (audit) audit.derivationCalls = [];
+    warnings.push(
+      `Question derivation failed: no usable chunk came out of ${pages.length} page(s). ` +
+        `Every candidate was rejected as too short, mostly link text, or a near-duplicate. ` +
+        `Lower --chunk-size / --min-chunk-words, or ingest more pages.`,
+    );
+    return [];
+  }
 
   const questions: DerivedQuestion[] = [];
   const seen = new Set<string>();

@@ -387,6 +387,28 @@ describe('shortfall is reported, never silent', () => {
     }
   });
 
+  it('explains a run where chunking rejected every candidate', async () => {
+    // No call is ever made here, so there is no per-chunk outcome to tally —
+    // without an explicit warning this path returns [] in total silence and
+    // index.ts hard-fails with a bare, uncauseable message.
+    const warnings: string[] = [];
+    const audit: EvalAudit = {};
+    const questions = await deriveQuestions(
+      perChunkClient(),
+      [page('https://e.com/a', 'Too short.'), page('https://e.com/b', 'Also short.')],
+      3,
+      warnings,
+      {},
+      audit,
+    );
+    expect(questions).toHaveLength(0);
+    // The prefix index.ts filters on, so the cause reaches the thrown error.
+    const w = warnings.find((x) => x.startsWith('Question derivation failed'));
+    expect(w).toContain('no usable chunk came out of 2 page(s)');
+    expect(w).toContain('--min-chunk-words');
+    expect(audit.derivationCalls).toEqual([]);
+  });
+
   it('records a dropped near-duplicate as such', async () => {
     let n = 0;
     const nearDup: LlmClient = {
