@@ -13,9 +13,9 @@ import {
   type QuestionCategory,
 } from '../../types.js';
 
-interface RawQuestion {
+export interface RawQuestion {
   question: string;
-  chunkIndex: number;
+  chunkIndex?: number;
   quote: string;
   category?: string;
 }
@@ -277,7 +277,7 @@ export async function deriveQuestions(
 
     // Attribute by content, not by the model's claimed index: prefer the
     // chunk that actually contains the quote (models frequently misnumber).
-    const claimed = chunks[q.chunkIndex];
+    const claimed = q.chunkIndex === undefined ? undefined : chunks[q.chunkIndex];
     const containing = chunks.find((c) => normalize(c.text).includes(normalize(quote)));
     const chunk = containing ?? claimed;
     if (!chunk) {
@@ -325,4 +325,32 @@ export async function deriveQuestions(
     );
   }
   return questions;
+}
+
+/** Stricter than the batch `isUsable`: both fields must be present strings. */
+const isSingleUsable = (o: unknown): o is RawQuestion =>
+  !!o &&
+  typeof o === 'object' &&
+  typeof (o as RawQuestion).question === 'string' &&
+  typeof (o as RawQuestion).quote === 'string';
+
+/**
+ * Parse a single-question reply, tolerating the envelopes small models produce:
+ * a bare object, a one-element array, a `{question: {...}}` wrapper, fences, and
+ * prose preambles. Returns the first usable item, or undefined when nothing
+ * recoverable is present (including output truncated before a closing brace).
+ */
+export function parseSingleQuestion(output: string): RawQuestion | undefined {
+  const candidates: unknown[] = [];
+  try {
+    const parsed = extractJson<unknown>(output);
+    if (Array.isArray(parsed)) candidates.push(...parsed);
+    else if (parsed && typeof parsed === 'object') {
+      candidates.push(parsed, ...Object.values(parsed as Record<string, unknown>));
+    }
+  } catch {
+    // Not a single parseable JSON value — fall through to the salvage path.
+  }
+  candidates.push(...extractJsonObjects<RawQuestion>(output));
+  return candidates.find(isSingleUsable);
 }
