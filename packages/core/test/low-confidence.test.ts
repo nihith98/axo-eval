@@ -63,12 +63,12 @@ describe('renderMarkdown low-confidence note', () => {
 describe('renderHtml low-confidence banner', () => {
   it('renders the banner below the threshold', () => {
     const html = renderHtml(report(2, 8));
-    expect(html).toContain('lowconf');
+    expect(html).toContain('Low confidence');
     expect(html).toContain('only 2 of 8 requested');
   });
 
   it('omits the banner above the threshold', () => {
-    expect(renderHtml(report(8, 8))).not.toContain('lowconf');
+    expect(renderHtml(report(8, 8))).not.toContain('Low confidence');
   });
 });
 

@@ -24,7 +24,7 @@ export {
   VERDICT_RETRY,
 } from './pipeline/prompts.js';
 export { renderHtml } from './report/html.js';
-export { renderBadge, formatPct } from './report/badge.js';
+export { renderBadge, formatPct, isLowConfidence, LOW_CONFIDENCE_GRADED } from './report/badge.js';
 export { renderMarkdown } from './report/markdown.js';
 export { ingest } from './ingest/index.js';
 export { scoreCondition, scoreAll } from './pipeline/score.js';
