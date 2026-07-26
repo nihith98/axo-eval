@@ -1,12 +1,12 @@
 # I3 — Question category diversity (semantic-stress / ambiguous / edge-case)
 
-- **Status:** shipped (pending release)
+- **Status:** shipped
 - **Priority:** critical — the actual fix for "grounded accuracy pins at 100%"
 - **Area:** `packages/core` (`types.ts`, `pipeline/prompts.ts`, `pipeline/questions.ts`,
   `pipeline/score.ts`, `llm/mock.ts`, `report/html.ts`, `report/markdown.ts`),
   `apps/playground/src/page.ts`
 - **Reported:** 2026-07-25 — Stripe docs testing session (`IMPROVEMENTS.md` §2)
-- **Shipped in:** 0.1.5 (pending)
+- **Shipped in:** 0.1.5
 
 ## Fix (0.1.5)
 Added `QuestionCategory` (`'direct' | 'semantic-stress' | 'ambiguous' | 'edge-case'`; multi-part

@@ -18,30 +18,35 @@ interface EvalReport {
   generatedAt: string;              // ISO 8601
   target: { model: string };        // model under test
   groundingSource: 'llms-full.txt' | 'llms.txt' | 'extracted-pages' | 'none';
+  groundingMode: 'full-context' | 'navigated-retrieval' | 'none';  // additive: how grounding was assembled (D6)
   scores: {
-    cold: ConditionScore;           // { accuracy: 0..1, correct, partial, incorrect, hallucinations, graded }
+    cold: ConditionScore;           // { accuracy: 0..1, correct, partial, incorrect, hallucinations, graded, unanswerable?, byCategory? }
     grounded: ConditionScore;
     delta: number;                  // grounded.accuracy - cold.accuracy
   };
-  questions: QuestionResult[];      // question, sourceUrl, sourcePassage, answers: { cold, grounded }
+  questions: QuestionResult[];      // question, sourceUrl, sourcePassage, category?, answers: { cold, grounded }
   warnings: string[];
   config: { maxQuestions: number; maxPages: number; questionModel: string; judgeModel: string };
 }
-// each answer: { text, verdict: 'correct'|'partial'|'incorrect', hallucinated, explanation, error? }
+// each answer: { text, verdict: 'correct'|'partial'|'incorrect', hallucinated, explanation, error?, unanswerable? }
+// category (additive, defaults to 'direct'): 'direct' | 'semantic-stress' | 'ambiguous' | 'edge-case'
+// ConditionScore.byCategory: same shape as ConditionScore, keyed by category — lets a report show
+// "direct: 100%, edge-case: 40%" instead of one flat number.
 ```
 
-Rules: schema changes bump `schemaVersion` and keep renderers backward-compatible for one version. Accuracy is always stored 0..1; render as `%` with no decimals ≥10%, one decimal below.
+Rules: schema changes bump `schemaVersion` and keep renderers backward-compatible for one version. `groundingMode`, `category`, and `byCategory` were added additively after v1 shipped — old reports and renderers that ignore them still work; treat any absent field as "not present", not an error. Accuracy is always stored 0..1; render as `%` with no decimals ≥10%, one decimal below.
 
 ## Renderers
 
 | Output | Module | Conventions |
 |---|---|---|
-| HTML | `report/html.ts` | Single self-contained file, inline CSS, readable without JS. Order: headline scores (cold vs grounded + delta) → error list (each wrong answer with correct source passage + link) → full Q&A appendix. |
+| HTML | `report/html.ts` | Single self-contained file, inline CSS, readable without JS. Order: headline scores (cold vs grounded + delta) → per-category accuracy table (reads `scores.*.byCategory` directly, never recomputed) → error list (each wrong answer with correct source passage + link, category tagged) → full Q&A appendix. |
 | Badge | `report/badge.ts` | Flat SVG, shields.io-like: label "agent answer accuracy", value = grounded % (fallback cold). Color: ≥80 green `#3fb950`, ≥60 yellow `#d29922`, else red `#f85149`. |
-| Markdown | `report/markdown.ts` | GitHub step-summary friendly: score table, delta line, top-5 errors. No HTML tags beyond `<details>`. |
+| Markdown | `report/markdown.ts` | GitHub step-summary friendly: score table, delta line, per-category breakdown, top-5 errors. No HTML tags beyond `<details>`. |
 
 ## Common mistakes
 
-- Recomputing scores in a renderer — always read `report.scores`, never re-derive from `questions`.
+- Recomputing scores in a renderer — always read `report.scores` (including `byCategory`), never re-derive from `questions`.
 - Making the HTML report depend on network assets (fonts/CDN) — it must open from a file:// URL offline.
 - Showing delta without sign — `+23%` is the money number; always signed.
+- Treating a missing `category`/`byCategory`/`groundingMode` as malformed — they're additive-since-v1 and legitimately absent on older reports or when a caller invokes `scoreCondition`/`scoreAll` directly without categories.

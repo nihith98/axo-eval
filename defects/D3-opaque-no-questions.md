@@ -1,10 +1,10 @@
 # D3 — "No usable questions" is opaque when the model returns off-schema JSON
 
-- **Status:** fixed (pending release)
+- **Status:** fixed
 - **Severity:** medium (turns a diagnosable model-output problem into a dead end)
 - **Area:** `packages/core` — `pipeline/questions.ts`, `index.ts`
 - **Reported:** 2026-07-22, Ollama `gemma4-gpu:latest` via the playground against https://docs.stripe.com/
-- **Fixed in:** 0.1.3 (pending)
+- **Fixed in:** 0.1.3
 
 ## Symptom
 ```

@@ -1,10 +1,10 @@
 # D14 — Derivation still fails deterministically in the mid-size-prompt danger zone (empty output not recovered by shrinking)
 
-- **Status:** fixed (pending release)
+- **Status:** fixed
 - **Severity:** high (with D11 determinism, a danger-zone prompt now fails every time instead of sometimes)
 - **Area:** `packages/core` — `pipeline/questions.ts`, `pipeline/budget.ts`
 - **Reported:** 2026-07-24 — found by the 0.1.4 re-run matrix (`E:\Fable5\eval_reports\0.1.4\run-02`, `run-03`)
-- **Fixed in:** 0.1.4 (pending)
+- **Fixed in:** 0.1.4
 
 ## Symptom
 Configs whose derivation prompt lands in the ~2.5k-token range (run-02: 10213 chars, 8 chunks;

@@ -1,6 +1,6 @@
 # AXO — Agent Answer Accuracy Eval (thin slice)
 
-Measures how accurately AI models answer real questions about a product's docs — cold vs. grounded in the site's `llms.txt` — and shows maintainers exactly what models get wrong. This repo is the demand-validation thin slice for the AXO platform; scope boundaries live in `Pre-Generation-Documents/AXO-Thin-Slice-Overview.md` (§4 out-of-scope is binding). Design: `docs/superpowers/specs/2026-07-06-axo-eval-thin-slice-design.md`.
+Measures how accurately AI models answer real questions about a product's docs — cold vs. grounded in the site's `llms.txt` — and shows maintainers exactly what models get wrong. This repo is the demand-validation thin slice for the AXO platform. The scope-boundary and design docs (`AXO-Thin-Slice-Overview.md` §4 out-of-scope is binding; the thin-slice design spec) are kept off `main` to keep the public file list focused — find them on the `archive/pre-generation-docs` branch under `Pre-Generation-Documents/` and `docs/superpowers/specs/`.
 
 ## Structure
 

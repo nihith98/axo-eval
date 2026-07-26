@@ -1,10 +1,10 @@
 # D9 — No context-window awareness: silent prompt truncation and full-window maxTokens
 
-- **Status:** fixed (pending release)
+- **Status:** fixed
 - **Severity:** high (root cause of most D8 derivation failures; also silently degrades runs that *appear* to succeed)
 - **Area:** `packages/core` — `pipeline/questions.ts`, `pipeline/runner.ts`, `llm/openai.ts`, config/`DEFAULTS`
 - **Reported:** 2026-07-24 — 0.1.3 local-model run matrix (`E:\Fable5\eval_reports\0.1.3\`)
-- **Fixed in:** 0.1.4 (pending)
+- **Fixed in:** 0.1.4
 
 ## Fix (0.1.4)
 New `pipeline/budget.ts`: `estimateTokens()` (~4 chars/token) and `planCompletion()` size every
