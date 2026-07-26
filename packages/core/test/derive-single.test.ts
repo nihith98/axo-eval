@@ -154,6 +154,24 @@ describe('deriveQuestions makes one call per chunk', () => {
     expect(questions).toHaveLength(3); // 5 chunks available, one lost
   });
 
+  it('names the transport error when every call to the question model fails', async () => {
+    // A wrong LLM_BASE_URL / 401 / refused connection fails every chunk
+    // identically. Reporting "no usable question came back" would throw away
+    // the only fact that explains the run.
+    const dead: LlmClient = {
+      model: 'dead',
+      complete: async () => {
+        throw new Error('connect ECONNREFUSED 127.0.0.1:11434');
+      },
+    };
+    const warnings: string[] = [];
+    const questions = await deriveQuestions(dead, pages, 3, warnings);
+    expect(questions).toHaveLength(0);
+    const failure = warnings.find((w) => w.startsWith('Question derivation failed'));
+    expect(failure).toBeDefined();
+    expect(failure).toContain('ECONNREFUSED');
+  });
+
   it('drops a question whose quote is not in the chunk it was derived from', async () => {
     const liar: LlmClient = {
       model: 'liar',

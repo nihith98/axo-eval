@@ -71,7 +71,9 @@ export type ChunkOutcome =
   | 'truncated'
   | 'quote-too-short'
   | 'quote-not-in-chunk'
-  | 'near-duplicate';
+  | 'near-duplicate'
+  /** The call itself never completed: bad base URL, 401, connection refused. */
+  | 'call-failed';
 
 /** Completion budget for one single-question reply — ~100 tokens of JSON. */
 export const SINGLE_QUESTION_MAX_TOKENS = 512;
@@ -81,6 +83,8 @@ interface ChunkResult {
   question?: DerivedQuestion;
   /** The category the model echoed back, when it returned one. */
   returnedCategory?: string;
+  /** Transport/provider error text for a 'call-failed' outcome. */
+  errorMessage?: string;
 }
 
 /**
@@ -113,8 +117,12 @@ async function deriveOne(
         temperature: opts.temperature ?? 0, // deterministic extraction (D11)
         seed: opts.seed,
       });
-    } catch {
-      return { outcome: 'unparseable' };
+    } catch (err) {
+      // A misconfigured endpoint (wrong LLM_BASE_URL, 401, connection refused)
+      // fails every chunk identically. Carry the provider's message up so the
+      // zero-question warning can name the real cause instead of reporting
+      // "no usable question came back" for what was never a model reply.
+      return { outcome: 'call-failed', errorMessage: (err as Error).message };
     }
     if (result.finishReason === 'length') truncated = true;
     const raw = parseSingleQuestion(result.text);
@@ -181,6 +189,9 @@ export async function deriveQuestions(
 
   const questions: DerivedQuestion[] = [];
   const seen = new Set<string>();
+  let attempted = 0;
+  let callsFailed = 0;
+  let firstError: string | undefined;
 
   for (const [i, chunk] of chunks.entries()) {
     if (questions.length >= maxQuestions) break;
@@ -189,6 +200,11 @@ export async function deriveQuestions(
     // the old "use a MIX across the set" instruction assumed.
     const category = QUESTION_CATEGORIES[i % QUESTION_CATEGORIES.length];
     const result = await deriveOne(client, chunk, category, opts, minQuoteChars);
+    attempted++;
+    if (result.outcome === 'call-failed') {
+      callsFailed++;
+      firstError ??= result.errorMessage;
+    }
     if (result.outcome !== 'ok' || !result.question) continue;
 
     const key = normalize(result.question.question);
@@ -198,9 +214,14 @@ export async function deriveQuestions(
   }
 
   if (questions.length === 0) {
+    // A misconfigured endpoint fails every chunk the same way. Reporting that
+    // as "no usable question came back" would hide the only fact that matters.
     warnings.push(
-      `Question derivation failed: no usable question came back from any of the ` +
-        `${chunks.length} chunk(s).`,
+      callsFailed > 0 && callsFailed === attempted
+        ? `Question derivation failed: every call to the question model failed ` +
+            `(${firstError ?? 'unknown error'}).`
+        : `Question derivation failed: no usable question came back from any of the ` +
+            `${chunks.length} chunk(s).`,
     );
   }
   return questions;
