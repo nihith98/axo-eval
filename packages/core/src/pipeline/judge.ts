@@ -71,7 +71,7 @@ async function gradeOne(
   temperature = 0,
   seed?: number,
 ): Promise<void> {
-  const prompt = judgePrompt(q.question, answer.text, q.sourcePassage, q.sourceContext);
+  const prompt = judgePrompt(q.question, answer.text, q.sourcePassage, q.sourceContext, q.category);
   const { maxTokens } = planCompletion(prompt.length, JUDGE_MAX_TOKENS, contextTokens);
   // Corrective for the next attempt. A parse failure needs the JSON-only nudge;
   // an out-of-enum verdict (valid JSON, wrong value — e.g. "interpretive", D10)

@@ -113,6 +113,10 @@ export const PAGE_HTML = `<!doctype html>
   .tag.warn { background:rgba(210,153,34,.15); color:var(--warn); }
   .tag.bad, .tag.err { background:rgba(248,81,73,.15); color:var(--bad); }
   .tag.hall { background:rgba(248,81,73,.3); color:#ffb3ae; }
+  .tag.cat { background:rgba(45,212,191,.15); color:var(--accent); }
+  .cat-table { width:100%; border-collapse:collapse; font-size:14px; margin-bottom:10px; }
+  .cat-table th, .cat-table td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); }
+  .cat-table th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
   details.qa { background:var(--panel); border:1px solid var(--line); border-radius:10px;
                padding:12px 16px; margin-bottom:10px; }
   details.qa summary { cursor:pointer; font-weight:600; font-size:14px; }
@@ -180,6 +184,13 @@ export const PAGE_HTML = `<!doctype html>
       <div class="deltabox"><div class="big" id="delta">–</div><div class="sub">GROUNDING Δ</div></div>
       <div class="tile"><div class="big" id="groundPct">–</div><div class="sub" id="groundSub">Grounded — llms.txt</div></div>
     </div>
+    <div id="categoryBreakdown" style="display:none">
+      <h2># accuracy by question category</h2>
+      <table class="cat-table">
+        <thead><tr><th>Category</th><th>Cold</th><th>Grounded</th><th>Graded</th></tr></thead>
+        <tbody id="categoryRows"></tbody>
+      </table>
+    </div>
     <h2 id="qHead"># all questions</h2>
     <div id="questions"></div>
     <div class="actions">
@@ -198,6 +209,14 @@ export const PAGE_HTML = `<!doctype html>
 
   function pct(x) { var p = x * 100; return p >= 10 ? Math.round(p) + '%' : p.toFixed(1) + '%'; }
   function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+  var CATEGORY_LABEL = {
+    direct: 'Direct', 'semantic-stress': 'Semantic stress', ambiguous: 'Ambiguous', 'edge-case': 'Edge case'
+  };
+  var CATEGORY_ORDER = ['direct', 'semantic-stress', 'ambiguous', 'edge-case'];
+  function categoryTag(c) {
+    return c && c !== 'direct' ? ' <span class="tag cat">' + esc(CATEGORY_LABEL[c]) + '</span>' : '';
+  }
 
   function verdictTag(a) {
     if (a.error) return '<span class="tag err">error</span>';
@@ -319,6 +338,26 @@ export const PAGE_HTML = `<!doctype html>
     var d = Math.round(s.delta * 100);
     document.getElementById('delta').textContent = (d >= 0 ? '+' : '') + d + '%';
 
+    // Read scores.*.byCategory as-is — no client-side reshaping (matches
+    // report.html's category table; both read the same field).
+    var catBox = document.getElementById('categoryBreakdown');
+    var cats = CATEGORY_ORDER.filter(function (c) {
+      return (s.cold.byCategory && s.cold.byCategory[c]) || (s.grounded.byCategory && s.grounded.byCategory[c]);
+    });
+    if (cats.length > 0) {
+      document.getElementById('categoryRows').innerHTML = cats.map(function (c) {
+        var cd = s.cold.byCategory && s.cold.byCategory[c];
+        var gr = s.grounded.byCategory && s.grounded.byCategory[c];
+        return '<tr><td>' + esc(CATEGORY_LABEL[c]) + '</td>' +
+          '<td>' + (cd ? pct(cd.accuracy) : '\\u2014') + '</td>' +
+          '<td>' + (gr ? pct(gr.accuracy) : '\\u2014') + '</td>' +
+          '<td>' + (gr ? gr.graded : (cd ? cd.graded : 0)) + '</td></tr>';
+      }).join('');
+      catBox.style.display = 'block';
+    } else {
+      catBox.style.display = 'none';
+    }
+
     var wrong = report.questions.filter(function (q) {
       return q.answers.cold.verdict === 'incorrect' || q.answers.grounded.verdict === 'incorrect';
     }).length;
@@ -327,7 +366,7 @@ export const PAGE_HTML = `<!doctype html>
     document.getElementById('questions').innerHTML = report.questions.map(function (q, i) {
       var open = q.answers.cold.verdict === 'incorrect' || q.answers.grounded.verdict === 'incorrect';
       return '<details class="qa"' + (open ? ' open' : '') + '>' +
-        '<summary><span class="num">' + (i + 1) + '</span> ' + esc(q.question) +
+        '<summary><span class="num">' + (i + 1) + '</span> ' + esc(q.question) + categoryTag(q.category) +
         ' \\u2014 cold: ' + verdictTag(q.answers.cold) + ' \\u00b7 grounded: ' + verdictTag(q.answers.grounded) + '</summary>' +
         '<span class="lbl">cold answer</span><div class="ans' + ansClass(q.answers.cold) + '">' +
           esc(q.answers.cold.text || q.answers.cold.error || '') + '</div>' +

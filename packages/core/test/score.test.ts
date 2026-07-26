@@ -47,4 +47,42 @@ describe('scoreCondition', () => {
     expect(score.accuracy).toBe(0.5);
     expect(score.unanswerable).toBe(1);
   });
+
+  it('omits byCategory when no categories are given (unaffected old callers)', () => {
+    const score = scoreCondition([a('correct'), a('incorrect')]);
+    expect(score.byCategory).toBeUndefined();
+  });
+
+  it('breaks accuracy out per category when categories are given (IMPROVEMENTS.md #1/#2)', () => {
+    const score = scoreCondition(
+      [a('correct'), a('correct'), a('incorrect'), a('partial')],
+      ['direct', 'direct', 'edge-case', 'edge-case'],
+    );
+    // Overall math is unaffected by adding categories.
+    expect(score.correct).toBe(2);
+    expect(score.graded).toBe(4);
+    expect(score.byCategory?.direct).toEqual({
+      accuracy: 1,
+      correct: 2,
+      partial: 0,
+      incorrect: 0,
+      hallucinations: 0,
+      graded: 2,
+      unanswerable: 0,
+    });
+    expect(score.byCategory?.['edge-case']).toEqual({
+      accuracy: 0.25,
+      correct: 0,
+      partial: 1,
+      incorrect: 1,
+      hallucinations: 0,
+      graded: 2,
+      unanswerable: 0,
+    });
+  });
+
+  it('treats a missing category entry as "direct" (parallel array shorter than answers)', () => {
+    const score = scoreCondition([a('correct'), a('correct')], ['direct']);
+    expect(score.byCategory?.direct?.graded).toBe(2);
+  });
 });

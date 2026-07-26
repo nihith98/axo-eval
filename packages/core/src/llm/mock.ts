@@ -1,6 +1,7 @@
 import type { CompleteParams, LlmClient } from './client.js';
 import { QUESTION_PROMPT_MARKER } from '../pipeline/prompts.js';
 import { JUDGE_PROMPT_MARKER } from '../pipeline/prompts.js';
+import { QUESTION_CATEGORIES, type QuestionCategory } from '../types.js';
 
 /** Small deterministic string hash for stable pseudo-random behavior. */
 function hash(s: string): number {
@@ -43,13 +44,19 @@ export class MockClient implements LlmClient {
 
   private generateQuestions(prompt: string): string {
     const chunks = [...prompt.matchAll(/### CHUNK (\d+)[^\n]*\n([\s\S]*?)(?=### CHUNK \d+|$)/g)];
-    const questions = chunks.slice(0, 12).map(([, idx, body]) => {
+    // Cycle categories so --mock exercises the same category mix a real
+    // derivation model is asked for, instead of leaving every question
+    // 'direct' — otherwise the category breakdown is a single row and the
+    // fix this ships looks like a no-op in the demo path.
+    const questions = chunks.slice(0, 12).map(([, idx, body], i) => {
       const quote = body.trim().split('\n').filter(Boolean).slice(0, 2).join(' ').slice(0, 240);
       const topic = quote.split(/\s+/).slice(0, 5).join(' ');
+      const category = QUESTION_CATEGORIES[i % QUESTION_CATEGORIES.length];
       return {
         question: `What does the documentation say about "${topic}"?`,
         chunkIndex: Number(idx),
         quote,
+        category,
       };
     });
     return JSON.stringify(questions);
@@ -70,12 +77,35 @@ export class MockClient implements LlmClient {
   private judge(prompt: string): string {
     const groundedAnswer = prompt.includes('According to the documentation');
     if (groundedAnswer) {
+      // judgePrompt embeds the category name in its non-'direct' unanswerable
+      // rule ('This is a "edge-case" question, ...'); 'direct' has no such
+      // phrase, so no match means 'direct'. Reusing real prompt content
+      // instead of a separate marker keeps this in sync with prompts.ts.
+      const category = (prompt.match(/This is a "([a-z-]+)" question/)?.[1] ??
+        'direct') as QuestionCategory;
+      // Grounded accuracy still beats cold's ~40% baseline for every
+      // category (keeps the existing "grounding helps" mock guarantee) but
+      // is no longer a flat ~90% regardless of question difficulty — this is
+      // the decomposition IMPROVEMENTS.md #1/#2 asked to make visible.
+      const THRESHOLDS: Record<QuestionCategory, { correct: number; partial: number }> = {
+        direct: { correct: 80, partial: 100 },
+        'semantic-stress': { correct: 55, partial: 80 },
+        ambiguous: { correct: 65, partial: 85 },
+        'edge-case': { correct: 60, partial: 80 },
+      };
+      const { correct, partial } = THRESHOLDS[category];
       const h = hash(prompt);
-      const verdict = h % 10 < 8 ? 'correct' : 'partial';
+      const roll = h % 100;
+      const verdict = roll < correct ? 'correct' : roll < partial ? 'partial' : 'incorrect';
       return JSON.stringify({
         verdict,
-        hallucinated: false,
-        explanation: 'Answer aligns with the source passage.',
+        hallucinated: verdict === 'incorrect' && category !== 'direct' && h % 3 === 0,
+        explanation:
+          verdict === 'correct'
+            ? 'Answer aligns with the source passage.'
+            : verdict === 'partial'
+              ? 'Answer partially matches the source passage.'
+              : 'Answer does not match the source passage.',
       });
     }
     const h = hash(prompt);

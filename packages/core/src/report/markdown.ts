@@ -1,7 +1,15 @@
-import type { EvalReport } from '../types.js';
+import type { EvalReport, QuestionCategory } from '../types.js';
 import { formatPct } from './badge.js';
 
 const signed = (delta: number) => `${delta >= 0 ? '+' : ''}${Math.round(delta * 100)}%`;
+
+const CATEGORY_LABEL: Record<QuestionCategory, string> = {
+  direct: 'Direct',
+  'semantic-stress': 'Semantic stress',
+  ambiguous: 'Ambiguous',
+  'edge-case': 'Edge case',
+};
+const CATEGORY_ORDER: QuestionCategory[] = ['direct', 'semantic-stress', 'ambiguous', 'edge-case'];
 
 /** GitHub step-summary friendly markdown. */
 export function renderMarkdown(report: EvalReport): string {
@@ -25,6 +33,22 @@ export function renderMarkdown(report: EvalReport): string {
   lines.push(`**Grounding delta: ${signed(delta)}**`);
   lines.push('');
 
+  const categories = CATEGORY_ORDER.filter((c) => cold.byCategory?.[c] || grounded.byCategory?.[c]);
+  if (categories.length > 0) {
+    lines.push('### Accuracy by question category');
+    lines.push('');
+    lines.push('| Category | Cold | Grounded | Graded |');
+    lines.push('|---|---|---|---|');
+    for (const c of categories) {
+      const cd = cold.byCategory?.[c];
+      const gr = grounded.byCategory?.[c];
+      lines.push(
+        `| ${CATEGORY_LABEL[c]} | ${cd ? formatPct(cd.accuracy) : '—'} | ${gr ? formatPct(gr.accuracy) : '—'} | ${gr?.graded ?? cd?.graded ?? 0} |`,
+      );
+    }
+    lines.push('');
+  }
+
   const errors = report.questions.filter(
     (q) => q.answers.cold.verdict === 'incorrect' || q.answers.grounded.verdict === 'incorrect',
   );
@@ -33,7 +57,8 @@ export function renderMarkdown(report: EvalReport): string {
     for (const q of errors.slice(0, 5)) {
       const bad = q.answers.cold.verdict === 'incorrect' ? q.answers.cold : q.answers.grounded;
       lines.push('');
-      lines.push(`<details><summary>${q.question}</summary>`);
+      const tag = q.category && q.category !== 'direct' ? ` \`${CATEGORY_LABEL[q.category]}\`` : '';
+      lines.push(`<details><summary>${q.question}${tag}</summary>`);
       lines.push('');
       lines.push(`**Model said:** ${bad.text.slice(0, 400)}`);
       lines.push('');
