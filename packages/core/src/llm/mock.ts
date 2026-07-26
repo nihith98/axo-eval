@@ -28,7 +28,10 @@ export class MockClient implements LlmClient {
   }
 
   async complete(params: CompleteParams): Promise<CompletionResult> {
-    return { text: this.route(params), finishReason: 'stop' };
+    const text = this.route(params);
+    const truncated =
+      this.model === 'mock:truncating' && params.prompt.includes(SINGLE_QUESTION_MARKER);
+    return { text, finishReason: truncated ? 'length' : 'stop' };
   }
 
   private route({ system, prompt }: CompleteParams): string {
@@ -37,6 +40,12 @@ export class MockClient implements LlmClient {
       // unparseable output (tests the error-surfacing path).
       if (this.model === 'mock:bad-questions') {
         return 'I am sorry, I cannot produce JSON right now.';
+      }
+      // "truncating" simulates a server that cuts the reply at its output cap —
+      // the 0.1.5 failure, where a mid-string cut discarded the question set and
+      // partial salvage still read as success.
+      if (this.model === 'mock:truncating') {
+        return this.generateQuestion(prompt).slice(0, 40);
       }
       return this.generateQuestion(prompt);
     }
