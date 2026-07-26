@@ -220,6 +220,36 @@ describe('near-duplicate questions are dropped', () => {
     const questions = await deriveQuestions(perChunkClient(), pages, 4, []);
     expect(questions.length).toBeGreaterThan(1);
   });
+
+  it('pins the 0.8 cutoff: drops a 0.833-similar question, keeps a 0.467-similar one', async () => {
+    // All tokens are 4+ chars, so wordSet keeps every one of them (unlike the
+    // trailing-digit test above, which collapses to jaccard 1.0 either way).
+    const Q1 = 'Which alpha bravo charlie delta echo foxtrot golf hotel india juliet?';
+    // Q1 vs Q2: differ in the last token only -> 10 shared / 12 union = 0.833 > 0.8 -> dropped.
+    const Q2 = 'Which alpha bravo charlie delta echo foxtrot golf hotel india kilo?';
+    // Q1 vs Q3: differ in the last four tokens -> 7 shared / 15 union = 0.467 < 0.8 -> kept.
+    const Q3 = 'Which alpha bravo charlie delta echo foxtrot mike november oscar papa?';
+    const replies = [Q1, Q2, Q3];
+
+    let n = 0;
+    const boundary: LlmClient = {
+      model: 'boundary',
+      complete: async ({ prompt }) => {
+        const body =
+          prompt.match(/DOCUMENTATION EXCERPT \(source: [^)]+\):\n([\s\S]*?)\n\nRules:/)?.[1] ?? '';
+        const quote = body.trim().split(/(?<=\.)\s+/).slice(0, 2).join(' ');
+        const question = replies[n] ?? replies[replies.length - 1];
+        n++;
+        return {
+          text: JSON.stringify({ question, quote, category: 'direct' }),
+          finishReason: 'stop',
+        };
+      },
+    };
+
+    const questions = await deriveQuestions(boundary, pages, 3, []);
+    expect(questions.map((q) => q.question)).toEqual([Q1, Q3]);
+  });
 });
 
 describe('category assignment is verified, not assumed', () => {
