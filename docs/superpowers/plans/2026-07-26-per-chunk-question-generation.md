@@ -22,6 +22,7 @@
 - Branch `feat/question-generation-per-chunk` is already checked out with the spec committed.
 - `CHUNK_MARGIN = 1.5`, `QUESTION_SIMILARITY_THRESHOLD = 0.8`, `LOW_CONFIDENCE_GRADED = 5` — exact values, defined once each, imported everywhere else.
 - Do not reference `TASKS.md` or `test-runs/` from any tracked file. Both are gitignored; a tracked reference to them is a broken link for everyone else.
+- **Test fixture chunk counts, measured against the current `chunkPages` — do not re-derive them.** With the shared `prose(tag, 60)` helper at the default `chunkSize: 2400`, each page yields exactly 3 usable chunks after the word-count, link-ratio, and similarity gates. So: the 5-page fixture at `planChunkBudget(8, 5)` = `{maxChunks: 12, maxChunksPerPage: 3}` → **12 chunks**; the 2-page fixture at `planChunkBudget(4, 2)` = `{6, 3}` → **6 chunks**; at `planChunkBudget(3, 2)` = `{5, 3}` → **5 chunks**. Every question-count assertion in Tasks 3 and 5-8 depends on these.
 
 ## File Structure
 
@@ -895,12 +896,14 @@ describe('deriveQuestions makes one call per chunk', () => {
       model: 'flaky',
       complete: async (params) => {
         n++;
-        if (n === 1) return { text: 'I cannot produce JSON.', finishReason: 'stop' };
+        // Both attempts for the first chunk fail, so that chunk is genuinely
+        // lost — n <= 2 covers the initial call and its corrective retry.
+        if (n <= 2) return { text: 'I cannot produce JSON.', finishReason: 'stop' };
         return perChunkClient().complete(params);
       },
     };
     const questions = await deriveQuestions(flaky, pages, 3, []);
-    expect(questions).toHaveLength(3);
+    expect(questions).toHaveLength(3); // 5 chunks available, one lost
   });
 
   it('drops a question whose quote is not in the chunk it was derived from', async () => {
@@ -1115,21 +1118,54 @@ Update the call in `route()` from `this.generateQuestions(prompt)` to `this.gene
 
 In `packages/core/test/questions.test.ts`, every test under `describe('deriveQuestions', …)` assumes a batch array reply. Take each one explicitly — do not leave any to judgement:
 
-| Test | Disposition |
-|---|---|
-| `describe('questionPrompt asks for a category mix …')` | **Delete.** Replaced by `derive-single.test.ts`'s `singleQuestionPrompt` block. |
-| `describe('questionPrompt names the product (D12)')` | **Delete.** Same. |
-| `corrects the source attribution when the quote comes from a different chunk` | **Delete.** With one chunk per call there is no cross-chunk attribution; `derive-single.test.ts`'s `quote-not-in-chunk` test covers the replacement behavior. |
-| `drops questions whose quote is too thin to judge against` | **Port.** `stubClient(JSON.stringify({ question: 'What about auth?', quote: 'Auth' }))`, expect `toHaveLength(0)`. Drop the `warnings.some(w => w.includes('too short'))` assertion — Task 8 replaces it with the aggregated tally. |
-| `honors a custom minQuoteChars threshold` | **Port.** Single object `{ question: 'What about auth?', quote: 'Authentication details.' }`. The quote must appear verbatim in a chunk for the new containment check, so change the fixture page text to start with `Authentication details.` — it already does. |
-| `dedupes questions with identical text` | **Port.** Single object returned for every call; expect `toHaveLength(1)`. Drop the `w.includes('duplicate')` assertion — Task 7 covers dedup directly. |
-| `explains a silent zero-question result when items use the wrong field names` | **Delete.** `sampleKeys` and the "parsed N, kept 0" diagnostic are removed with the batch path; `parseSingleQuestion` returning `undefined` for a wrong-keys object is covered in `derive-single.test.ts`. |
-| `recovers questions wrapped in an object ({ questions: [...] })` | **Delete.** Covered by `derive-single.test.ts`'s wrapper-object test. |
-| `records raw LLM output and inputs into the audit sink` | **Delete.** Asserts `derivationRawOutputs` / `parsedItemCount` / `derivationPrompt`, all removed in Task 8, which adds a `derivationCalls` equivalent. |
-| `captures raw output in the audit even when the model output is unparseable` | **Delete.** Same reason. |
-| `derives the full requested count when the docs have enough content` (added in Task 3) | **Keep unchanged.** |
+| Line | Test | Disposition |
+|---|---|---|
+| 20-107 | `describe('chunkPages', …)` — all 8 | **Keep unchanged.** Chunking is untouched. |
+| 109-154 | `qualifyQuestion`, `productNameFromTitle`, `productNameFromHost` | **Keep unchanged.** |
+| 156 | `describe('questionPrompt asks for a category mix …')` | **Delete.** Replaced by `derive-single.test.ts`'s `singleQuestionPrompt` block. |
+| 165 | `describe('questionPrompt names the product (D12)')` | **Delete.** Same. |
+| 184 | `corrects the source attribution when the quote comes from a different chunk` | **Delete.** With one chunk per call there is no cross-chunk attribution; `derive-single.test.ts`'s `quote-not-in-chunk` test covers the replacement. |
+| 201 | `drops questions whose quote is too thin to judge against` | **Port.** `stubClient(JSON.stringify({ question: 'What about auth?', quote: 'Auth' }))`, expect `toHaveLength(0)`. Drop the `w.includes('too short')` assertion — Task 8 replaces it with the aggregated tally. |
+| 219 | `honors a custom minQuoteChars threshold` | **Port.** Single object `{ question: 'What about auth?', quote: 'Authentication details.' }`. The quote must appear verbatim in a chunk for the containment check — the auth fixture page already starts with that sentence. |
+| 228 | `dedupes questions with identical text` | **Port.** Same single object returned for every call; expect `toHaveLength(1)`. Drop the `w.includes('duplicate')` assertion: at this task there is **no** dedup warning at all (Task 8 adds the tally, and it only matches by the accident that `"near-duplicate"` contains `"duplicate"`). Task 7 covers dedup directly. |
+| 243 | `explains a silent zero-question result when items use the wrong field names` | **Delete.** `sampleKeys` and the "parsed N, kept 0" diagnostic go with the batch path; `parseSingleQuestion` returning `undefined` for wrong keys is covered in `derive-single.test.ts`. |
+| 263 | `recovers questions wrapped in an object ({ questions: [...] })` | **Delete.** Covered by `derive-single.test.ts`'s wrapper-object test. |
+| 280 | `records raw LLM output and inputs into the audit sink` | **Delete.** Asserts `derivationRawOutputs` / `parsedItemCount` / `derivationPrompt`; Task 8 replaces all three with `derivationCalls` and its own audit test. |
+| 300 | `captures raw output in the audit even when the model output is unparseable` | **Delete.** Same reason. |
+| 315 | `salvages every question from a small-model concatenated-array reply` | **Delete.** Batch-array salvage has no meaning when each call returns one object. |
+| 325 | `recovers the complete questions from a truncated array (generation cut off)` | **Delete — and understand why.** This test *encoded the 0.1.5 bug as correct behavior*: recover the complete objects from a truncated array and carry on silently. That is exactly the silence this work removes. Its replacements are Task 4's `undefined`-on-truncation test, Task 8's `finish_reason=length` warning, and Task 10's regression. |
+| 334 | `drops only the smart-quote-corrupted question, keeping the rest` | **Port to `derive-single.test.ts`** as a single-object case: a reply whose `question` value closes with `”` must still parse via `repairJsonDelimiters`. The repair path still matters for one object. |
+| 347 | `still recovers a wrapper object without double-counting (regression)` | **Delete.** Double-counting is impossible when the parser returns at most one item. |
+| 356 | `never requests the whole context window as the derivation completion (D9)` | **Port.** Capture `maxTokens` on the per-chunk call; assert it is ≤ `SINGLE_QUESTION_MAX_TOKENS` and well below `contextTokens`. |
+| 370 | `trims chunks and warns when the prompt would overflow the window (D9)` | **Delete.** See the note below — the chunk-trimming loop is removed. |
+| 386 | `shrinks the prompt and retries when the model returns empty output (D14)` | **Delete.** A single-chunk prompt cannot be shrunk further; `deriveOne`'s two-attempt retry replaces it. |
+| 406 | `leaves the completion budget alone when no window is configured (D9)` | **Port.** Assert the per-chunk call requests `SINGLE_QUESTION_MAX_TOKENS` when `contextTokens` is unset. |
+| 419 | `derives at deterministic temperature 0 by default, honoring an override (D11)` | **Port.** Assert on the per-chunk call's `temperature`. |
+| 436 | `names the product in derived questions when given one (D12)` | **Port.** Single object; `qualifyQuestion` still runs in `deriveOne`. |
+| 445 | `keeps a valid category tag from the model` | **Delete.** Categories are assigned by the pipeline now, not taken from the reply. Task 6 covers assignment. |
+| 460 | `defaults to "direct" when the model omits or mis-tags category, and warns` | **Delete.** `normalizeCategory` and the all-`direct` warning are removed; Task 6's mismatch warning replaces them. |
+| 484 | `does not warn about categories when the model tags a real mix` | **Delete.** Replaced by Task 6's "does not warn when the model complies". |
+| 506 | `attaches the full chunk as judge context` | **Port.** `sourceContext` is still the whole chunk. |
+| — | `derives the full requested count …` (added in Task 3) | **Keep unchanged.** |
 
 Also change the `questionPrompt` import to `singleQuestionPrompt`, and update `stubClient` to return a `CompletionResult` if Task 1 has not already done so.
+
+**Two D9/D14 behaviors are deliberately removed with the batch path.** Both existed only because one prompt had to hold every chunk:
+
+- The `while` loop that drops trailing chunks until the prompt fits `PROMPT_SAFE_FRACTION` of the window, and its `dropped N chunk(s) to fit the …-token context window` warning. A ~700-token single-chunk prompt does not need trimming, and dropping chunks now costs questions for no reason.
+- The `promptOverflow` warning from `planCompletion` at derivation start, for the same reason.
+
+Delete both, along with the `estimateTokens` / `PROMPT_SAFE_FRACTION` imports. `planCompletion` stays — it still sizes each per-chunk call. The empirical replacement for both is the `finish_reason=length` warning from Task 8, which reports what actually happened rather than what was predicted.
+
+**`run-eval.test.ts` needs no changes — verified, not assumed.** Every assertion in it was checked against this plan's behavior:
+
+- `surfaces the underlying cause when question derivation fails` expects `/Question derivation failed/`. Task 5's zero-question warning starts with `Question derivation failed:`, and `index.ts` filters causes by `w.startsWith('Question derivation')`, so it is still included in the thrown message.
+- `renders all three report formats` asserts `md).toContain('| Condition | Accuracy |')`. Task 9's wider header `| Condition | Accuracy | Graded | …` still contains that substring.
+- `carries a non-direct category through derivation, scoring, and byCategory` passes more reliably than before: round-robin assignment guarantees a non-`direct` category at chunk index 1.
+- `never labels grounding as llms.txt when the site has none` strips warnings before asserting, and neither the low-confidence note nor the new derivation warnings mention `llms.txt`.
+- The hand-built `bare` report in `renderers stay backward-compatible …` already carries `config.maxQuestions`, so Task 9's `isLowConfidence` does not throw on it.
+
+If any of these do fail, treat it as a signal that the implementation diverged from the plan, not that the test is stale.
 
 In `packages/core/test/prompt-robustness.test.ts`:
 - Change the `QUESTION_PROMPT_MARKER` import to `SINGLE_QUESTION_MARKER` and update `styledClient`'s `isQuestion` check.
@@ -1282,7 +1318,7 @@ Expected: PASS.
 - [ ] **Step 5: Run the full suite**
 
 Run: `npm test`
-Expected: PASS. The old all-`direct` warning in `run-eval.test.ts` (if asserted there) is now unreachable — categories are always a round-robin mix. Delete any assertion expecting it.
+Expected: PASS. The two `questions.test.ts` tests asserting the old all-`direct` warning (`/ignored the "category" field/`, lines 460 and 484) were already deleted in Task 5's disposition table; nothing in `run-eval.test.ts` asserts it. If that regex still appears anywhere, Task 5 was applied incompletely — `grep -rn 'ignored the "category" field' packages` must return nothing.
 
 - [ ] **Step 6: Commit**
 
