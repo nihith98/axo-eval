@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { deriveQuestions } from '../src/pipeline/questions/index.js';
 import { judgeAnswers } from '../src/pipeline/judge.js';
 import { runDualConditions } from '../src/pipeline/runner.js';
-import { QUESTION_PROMPT_MARKER } from '../src/pipeline/prompts.js';
+import { SINGLE_QUESTION_MARKER } from '../src/pipeline/prompts.js';
 import type { LlmClient } from '../src/llm/client.js';
 import type { DerivedQuestion, IngestedPage } from '../src/types.js';
 import type { DualAnswers } from '../src/pipeline/runner.js';
@@ -32,10 +32,9 @@ const pages: IngestedPage[] = [
 // min-quote gate, so a clean parse yields exactly one question.
 const QUESTION_OBJ = {
   question: 'What is the default rate limit?',
-  chunkIndex: 1,
   quote: 'The default rate limit is 120 requests per minute per project',
 };
-const QUESTIONS_JSON = JSON.stringify([QUESTION_OBJ]);
+const QUESTIONS_JSON = JSON.stringify(QUESTION_OBJ);
 const JUDGE_JSON = JSON.stringify({
   verdict: 'correct',
   hallucinated: false,
@@ -71,8 +70,8 @@ function wrap(style: Style, json: string, isQuestion: boolean): string {
     case 'trailing':
       return `${json}\n\nLet me know if you'd like anything adjusted!`;
     case 'wrapper':
-      // Only meaningful for the array-returning question role.
-      return isQuestion ? JSON.stringify({ questions: [QUESTION_OBJ] }) : json;
+      // Only meaningful for the object-returning question role.
+      return isQuestion ? JSON.stringify({ question: QUESTION_OBJ }) : json;
     case 'prose-then-json':
       // Handled by the client (prose first, JSON on retry); never reached here.
       return json;
@@ -83,7 +82,7 @@ function styledClient(style: Style): LlmClient {
   return {
     model: `flaky:${style}`,
     complete: async ({ prompt }) => {
-      const isQuestion = prompt.includes(QUESTION_PROMPT_MARKER);
+      const isQuestion = prompt.includes(SINGLE_QUESTION_MARKER);
       const isRetry = prompt.includes(RETRY_MARK);
       const payload = isQuestion ? QUESTIONS_JSON : JUDGE_JSON;
       if (style === 'prose-then-json') {

@@ -30,9 +30,6 @@ export const VERDICT_RETRY =
   'field must be EXACTLY one of: "correct", "partial", "incorrect", "unanswerable". ' +
   'Respond again with only the JSON object.';
 
-export const QUESTION_PROMPT_MARKER =
-  'You are generating realistic developer questions';
-
 /**
  * Category definitions shown to the derivation model (IMPROVEMENTS.md #2 —
  * an all-"direct" question set doesn't stress-test anything; the docs always
@@ -44,30 +41,6 @@ const CATEGORY_RULES = `- "direct": the answer is stated plainly in the chunk. (
 - "ambiguous": phrase the question so it reads as underspecified (omit a qualifier like "on the free plan" or "for webhooks specifically") even though the chunk's answer depends on exactly that qualifier.
 - "edge-case": ask about a boundary condition, limit, or unusual scenario adjacent to what the chunk describes (e.g. "what happens right at the limit", "what if two are set at once"). The chunk may state the edge behavior explicitly, or the correct answer may be that the docs don't say — both are fine.`;
 
-export const questionPrompt = (
-  chunksBlock: string,
-  maxQuestions: number,
-  productName?: string,
-) => `${QUESTION_PROMPT_MARKER} about a product, based only on excerpts from its documentation.
-
-Documentation excerpts:
-${chunksBlock}
-
-Rules:
-- Generate at most ${maxQuestions} questions total, at most one per chunk.
-- Questions must read like something a real developer would ask an AI assistant BEFORE reading the docs (auth, limits, config, "does it support X", pricing tiers, defaults).
-- Each question must be answerable from its chunk alone.${
-  productName
-    ? `\n- Name the product explicitly in every question — write "${productName}", never "the API", "the platform", "the dashboard", or "the service". The question must make sense to someone who was not shown these docs.`
-    : ''
-}
-- "quote" must be a verbatim passage (1-3 sentences) from the chunk that contains the answer (or, for an "edge-case" question the chunk doesn't resolve, the closest relevant passage).
-- Tag each question with a "category". Use a MIX across the set — don't make them all "direct". Categories:
-${CATEGORY_RULES}
-
-OUTPUT FORMAT (critical): Respond with ONLY a JSON array — no prose, no explanation, no markdown code fences. Your first character must be "[" and your last character must be "]". Use exactly these keys:
-[{"question": "...", "chunkIndex": <number>, "quote": "...", "category": "direct" | "semantic-stress" | "ambiguous" | "edge-case"}]`;
-
 export const SINGLE_QUESTION_MARKER =
   'You are generating one realistic developer question';
 
@@ -78,7 +51,8 @@ function categoryRule(category: QuestionCategory): string {
 }
 
 /**
- * Derivation prompt for a single chunk (replaces the batch `questionPrompt`).
+ * Derivation prompt for a single chunk (it replaced a batch prompt that asked
+ * for every question at once).
  * One question per call keeps the output ~100 tokens instead of ~1000, so a
  * small model's output cap can no longer discard a whole question set; and a
  * chunk that fails costs one question rather than the run.

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { parseSingleQuestion } from '../src/pipeline/questions/derive.js';
+import { deriveQuestions, parseSingleQuestion } from '../src/pipeline/questions/derive.js';
 import { singleQuestionPrompt, SINGLE_QUESTION_MARKER } from '../src/pipeline/prompts.js';
+import type { LlmClient } from '../src/llm/client.js';
+import type { IngestedPage } from '../src/types.js';
 
 const OBJ = { question: 'What is the rate limit?', quote: 'The limit is 120 rpm.', category: 'direct' };
 
@@ -47,6 +49,13 @@ describe('parseSingleQuestion', () => {
     const truncated = '{"question": "What tests run?", "quote": "Domain and MX record verific';
     expect(parseSingleQuestion(truncated)).toBeUndefined();
   });
+
+  it('recovers an object whose string is closed with a smart quote', () => {
+    // Small models substitute ” for " (the batch path used to drop just that
+    // item); repairJsonDelimiters still matters for a single object.
+    const curly = '{"question":"What is the rate limit?”,"quote":"The limit is 120 rpm.","category":"direct"}';
+    expect(parseSingleQuestion(curly)).toMatchObject(OBJ);
+  });
 });
 
 describe('singleQuestionPrompt', () => {
@@ -81,5 +90,83 @@ describe('singleQuestionPrompt', () => {
     expect(singleQuestionPrompt('t', 'https://e.com/a', 'edge-case')).toContain(
       'boundary condition',
     );
+  });
+});
+
+const page = (url: string, text: string): IngestedPage => ({ url, text });
+const sentence = (tag: string, i: number) =>
+  `${tag}alpha${i} ${tag}bravo${i} ${tag}charlie${i} ${tag}delta${i} ${tag}echo${i} ${tag}foxtrot${i} covers ${tag}golf${i} ${tag}hotel${i} clearly.`;
+const prose = (tag: string, n: number) =>
+  Array.from({ length: n }, (_, i) => sentence(tag, i)).join(' ');
+
+/** Answers each per-chunk call with a question quoting that chunk's own text. */
+function perChunkClient(onPrompt?: (p: string) => void): LlmClient {
+  return {
+    model: 'stub',
+    complete: async ({ prompt }) => {
+      onPrompt?.(prompt);
+      const excerpt = prompt.match(/DOCUMENTATION EXCERPT \(source: [^)]+\):\n([\s\S]*?)\n\nRules:/);
+      const body = excerpt?.[1] ?? '';
+      const quote = body.trim().split(/(?<=\.)\s+/).slice(0, 2).join(' ');
+      const category = prompt.match(/category "([a-z-]+)"/)?.[1] ?? 'direct';
+      return {
+        text: JSON.stringify({ question: `What about ${quote.slice(0, 30)}?`, quote, category }),
+        finishReason: 'stop',
+      };
+    },
+  };
+}
+
+describe('deriveQuestions makes one call per chunk', () => {
+  const pages = [page('https://e.com/a', prose('aay', 60)), page('https://e.com/b', prose('bee', 60))];
+
+  it('issues a separate call per chunk, each carrying exactly one chunk', async () => {
+    const prompts: string[] = [];
+    await deriveQuestions(perChunkClient((p) => prompts.push(p)), pages, 4, []);
+    expect(prompts.length).toBeGreaterThanOrEqual(4);
+    for (const p of prompts) {
+      expect(p).toContain(SINGLE_QUESTION_MARKER);
+      expect(p).not.toContain('### CHUNK'); // the batch prompt shape is gone
+    }
+  });
+
+  it('stops calling once the question target is met', async () => {
+    let calls = 0;
+    const client = perChunkClient(() => { calls++; });
+    const questions = await deriveQuestions(client, pages, 3, []);
+    expect(questions).toHaveLength(3);
+    expect(calls).toBe(3); // no wasted calls past the target
+  });
+
+  it('keeps going when one chunk fails, instead of losing the run', async () => {
+    let n = 0;
+    const flaky: LlmClient = {
+      model: 'flaky',
+      complete: async (params) => {
+        n++;
+        // Both attempts for the first chunk fail, so that chunk is genuinely
+        // lost — n <= 2 covers the initial call and its corrective retry.
+        if (n <= 2) return { text: 'I cannot produce JSON.', finishReason: 'stop' };
+        return perChunkClient().complete(params);
+      },
+    };
+    const questions = await deriveQuestions(flaky, pages, 3, []);
+    expect(questions).toHaveLength(3); // 5 chunks available, one lost
+  });
+
+  it('drops a question whose quote is not in the chunk it was derived from', async () => {
+    const liar: LlmClient = {
+      model: 'liar',
+      complete: async () => ({
+        text: JSON.stringify({
+          question: 'What is invented?',
+          quote: 'This sentence appears in none of the supplied documentation chunks at all.',
+          category: 'direct',
+        }),
+        finishReason: 'stop',
+      }),
+    };
+    const questions = await deriveQuestions(liar, pages, 3, []);
+    expect(questions).toHaveLength(0);
   });
 });

@@ -1,7 +1,7 @@
-import type { LlmClient } from '../../llm/client.js';
+import type { CompletionResult, LlmClient } from '../../llm/client.js';
 import { extractJson, extractJsonObjects } from '../../llm/client.js';
-import { JSON_ONLY_RETRY, questionPrompt } from '../prompts.js';
-import { estimateTokens, planCompletion, PROMPT_SAFE_FRACTION } from '../budget.js';
+import { JSON_ONLY_RETRY, singleQuestionPrompt } from '../prompts.js';
+import { planCompletion } from '../budget.js';
 import { chunkPages, normalize, type Chunk, type ChunkingOptions } from './chunking.js';
 import { qualifyQuestion } from './naming.js';
 import {
@@ -19,8 +19,6 @@ export interface RawQuestion {
   quote: string;
   category?: string;
 }
-
-const CATEGORY_SET = new Set<string>(QUESTION_CATEGORIES);
 
 /**
  * Chunks derived per requested question. The surplus absorbs chunks that yield
@@ -64,65 +62,102 @@ export function planChunkBudget(
   return { maxChunks, maxChunksPerPage, warnings };
 }
 
-/** Small/instruction-weak models drop or mis-tag "category" (D8); fall back to 'direct'. */
-function normalizeCategory(raw: unknown): QuestionCategory {
-  const c = String(raw ?? '').toLowerCase().trim();
-  return CATEGORY_SET.has(c) ? (c as QuestionCategory) : 'direct';
+
+/** Why a chunk produced no question — aggregated into one warning by the caller. */
+export type ChunkOutcome =
+  | 'ok'
+  | 'empty'
+  | 'unparseable'
+  | 'truncated'
+  | 'quote-too-short'
+  | 'quote-not-in-chunk'
+  | 'near-duplicate';
+
+/** Completion budget for one single-question reply — ~100 tokens of JSON. */
+export const SINGLE_QUESTION_MAX_TOKENS = 512;
+
+interface ChunkResult {
+  outcome: ChunkOutcome;
+  question?: DerivedQuestion;
+  /** The category the model echoed back, when it returned one. */
+  returnedCategory?: string;
 }
 
 /**
- * Small/instruction-weak models sometimes wrap the array in an object
- * ({ questions: [...] }, { items: [...] }, …). Recover the first array-valued
- * property so a wrapper doesn't cost the whole run.
+ * Derive one question from one chunk. Two attempts: the plain prompt, then the
+ * JSON-only corrective if the first reply was unparseable. A chunk that fails
+ * costs one question, never the run — which is the whole point of moving off a
+ * single batch call whose truncation discarded every question after the cut.
  */
-function coerceToArray(raw: unknown): unknown[] | undefined {
-  if (Array.isArray(raw)) return raw;
-  if (raw && typeof raw === 'object') {
-    for (const val of Object.values(raw as Record<string, unknown>)) {
-      if (Array.isArray(val)) return val;
+async function deriveOne(
+  client: LlmClient,
+  chunk: Chunk,
+  category: QuestionCategory,
+  opts: ChunkingOptions,
+  minQuoteChars: number,
+): Promise<ChunkResult> {
+  const prompt = singleQuestionPrompt(chunk.text, chunk.url, category, opts.productName);
+  const { maxTokens } = planCompletion(
+    prompt.length,
+    SINGLE_QUESTION_MAX_TOKENS,
+    opts.contextTokens,
+  );
+
+  let truncated = false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let result: CompletionResult;
+    try {
+      result = await client.complete({
+        prompt: attempt === 0 ? prompt : prompt + JSON_ONLY_RETRY,
+        maxTokens,
+        temperature: opts.temperature ?? 0, // deterministic extraction (D11)
+        seed: opts.seed,
+      });
+    } catch {
+      return { outcome: 'unparseable' };
     }
-  }
-  return undefined;
-}
+    if (result.finishReason === 'length') truncated = true;
+    const raw = parseSingleQuestion(result.text);
+    if (!raw) {
+      if (attempt === 0) continue; // one corrective retry
+      if (truncated) return { outcome: 'truncated' };
+      return { outcome: result.text.trim().length === 0 ? 'empty' : 'unparseable' };
+    }
 
-/** A parsed item is usable only if it carries both a question and a quote. */
-const isUsable = (o: unknown): o is RawQuestion =>
-  !!o && typeof o === 'object' && 'question' in o && 'quote' in o;
-const usableCount = (items: RawQuestion[]) => items.filter(isUsable).length;
+    const quote = raw.quote.trim();
+    if (quote.length < minQuoteChars) {
+      return { outcome: 'quote-too-short', returnedCategory: raw.category };
+    }
+    // The quote must actually come from the chunk we sent. Previously this was
+    // attribution (find whichever chunk contains it, because models misnumber);
+    // with one chunk per call it is validation — a quote that isn't here was
+    // invented, and there is no ground truth to judge against.
+    if (!normalize(chunk.text).includes(normalize(quote))) {
+      return { outcome: 'quote-not-in-chunk', returnedCategory: raw.category };
+    }
+
+    return {
+      outcome: 'ok',
+      returnedCategory: raw.category,
+      question: {
+        // Ensure the question names the product so the cold condition isn't
+        // handicapped by an under-specified "the API"/"the platform" (D12).
+        question: qualifyQuestion(raw.question.trim(), opts.productName),
+        sourceUrl: chunk.url,
+        sourcePassage: quote.slice(0, 1200),
+        sourceContext: chunk.text,
+        category,
+      },
+    };
+  }
+  return { outcome: truncated ? 'truncated' : 'unparseable' };
+}
 
 /**
- * Parse the derivation reply into raw items, tolerating the ways small models
- * malform the envelope (D8). The clean path takes a single JSON value (array,
- * or a `{questions:[…]}` wrapper); the salvage path harvests every recoverable
- * object when the model concatenated arrays, truncated one mid-generation, or
- * corrupted a single object. Whichever surfaces more *usable* items wins; on a
- * tie the clean parse is kept so it still preserves wrong-field objects for the
- * "wrong key names" diagnostic downstream.
- */
-function parseQuestionItems(output: string): RawQuestion[] {
-  let clean: RawQuestion[] = [];
-  try {
-    clean = (coerceToArray(extractJson<unknown>(output)) ?? []) as RawQuestion[];
-  } catch {
-    // Not a single parseable JSON value — rely on the salvage path.
-  }
-  const salvaged = extractJsonObjects<RawQuestion>(output);
-  return usableCount(salvaged) > usableCount(clean) ? salvaged : clean;
-}
-
-/** Distinct object keys across the first few items — for diagnostics. */
-function sampleKeys(items: unknown[]): string {
-  const keys = new Set<string>();
-  for (const it of items.slice(0, 5)) {
-    if (it && typeof it === 'object') for (const k of Object.keys(it)) keys.add(k);
-  }
-  return [...keys].slice(0, 10).join(', ');
-}
-
-/**
- * Derive realistic developer questions from the ingested pages. Each question
- * carries the verbatim source passage (display + key ground truth), the full
- * chunk it came from (judge context), and the source URL.
+ * Derive realistic developer questions from the ingested pages — one LLM call
+ * per chunk, stopping once `maxQuestions` is reached. Each question carries the
+ * verbatim source passage (display + key ground truth), the full chunk it came
+ * from (judge context), and the source URL.
  */
 export async function deriveQuestions(
   client: LlmClient,
@@ -133,201 +168,45 @@ export async function deriveQuestions(
   audit?: EvalAudit,
 ): Promise<DerivedQuestion[]> {
   const minQuoteChars = opts.minQuoteChars ?? DEFAULTS.minQuoteChars;
-  const contextTokens = opts.contextTokens;
-  const productName = opts.productName;
+
   const budget = planChunkBudget(maxQuestions, pages.length, opts);
   warnings.push(...budget.warnings);
-  let chunks = chunkPages(pages, {
+  const chunks = chunkPages(pages, {
     ...opts,
     maxChunks: budget.maxChunks,
     maxChunksPerPage: budget.maxChunksPerPage,
   });
-  if (chunks.length === 0) {
-    if (audit) audit.chunks = [];
-    return [];
-  }
-
-  const buildBlock = (cs: Chunk[]) =>
-    cs.map((c, i) => `### CHUNK ${i} (source: ${c.url})\n${c.text}`).join('\n\n');
-
-  // Keep the derivation prompt inside the model's context window (D9). A prompt
-  // that fills the window makes small servers truncate the input or return an
-  // empty completion, killing the run. Drop trailing chunks until the assembled
-  // prompt fits the safe fraction of the window, leaving room to generate.
-  if (contextTokens && contextTokens > 0) {
-    const safeInputTokens = Math.floor(contextTokens * PROMPT_SAFE_FRACTION);
-    let dropped = 0;
-    while (
-      chunks.length > 1 &&
-      estimateTokens(questionPrompt(buildBlock(chunks), maxQuestions, productName).length) >
-        safeInputTokens
-    ) {
-      chunks = chunks.slice(0, -1);
-      dropped++;
-    }
-    if (dropped > 0) {
-      warnings.push(
-        `Question derivation: dropped ${dropped} chunk(s) to fit the ${contextTokens}-token context ` +
-          `window — raise --ctx or use a larger-context model to cover more of the docs.`,
-      );
-    }
-  }
-
   if (audit) audit.chunks = chunks.map((c) => ({ url: c.url, text: c.text }));
-
-  const initialPrompt = questionPrompt(buildBlock(chunks), maxQuestions, productName);
-  if (audit) {
-    audit.derivationPrompt = initialPrompt;
-    audit.derivationRawOutputs = [];
-  }
-  const { promptOverflow } = planCompletion(
-    initialPrompt.length,
-    Math.max(1024, maxQuestions * 128),
-    contextTokens,
-  );
-  if (promptOverflow) {
-    warnings.push(
-      `Question derivation prompt (~${estimateTokens(initialPrompt.length)} tokens) is large for the ` +
-        `${contextTokens}-token context window; output may be truncated. Lower --chunk-size / ` +
-        `--max-chunks or raise --ctx.`,
-    );
-  }
-
-  // Derivation attempt loop. Two failure modes are handled differently (D14):
-  //  - empty output → the prompt is too big for the model; shrink the chunk set
-  //    and retry (small models return nothing for a large prompt but succeed on
-  //    a smaller one). Resending the same prompt with a longer suffix — the old
-  //    behavior — just fails identically.
-  //  - non-empty but unparseable → a formatting problem; retry once with the
-  //    JSON-only corrective, then give up.
-  let items: RawQuestion[] = [];
-  let activeChunks = chunks;
-  let correctiveUsed = false;
-  for (let guard = 0; guard < 6; guard++) {
-    const prompt = questionPrompt(buildBlock(activeChunks), maxQuestions, productName);
-    const { maxTokens: derivationMaxTokens } = planCompletion(
-      prompt.length,
-      Math.max(1024, maxQuestions * 128),
-      contextTokens,
-    );
-    let output: string;
-    try {
-      // json_mode is available on the client but deliberately not forced: the
-      // hardened prompt alone reaches ~100% strict JSON on gemma (see
-      // scripts/prompt-eval.mjs), and forcing json_mode slightly regressed
-      // schema adherence on Ollama-served models.
-      ({ text: output } = await client.complete({
-        prompt: correctiveUsed ? prompt + JSON_ONLY_RETRY : prompt,
-        maxTokens: derivationMaxTokens,
-        temperature: opts.temperature ?? 0, // deterministic extraction (D11)
-        seed: opts.seed,
-      }));
-    } catch (err) {
-      warnings.push(`Question derivation failed: ${(err as Error).message}`);
-      if (audit) audit.parsedItemCount = 0;
-      return [];
-    }
-    audit?.derivationRawOutputs?.push(output); // capture verbatim, even if parsing fails
-    // Recover every usable question, tolerating malformed JSON envelopes (D8).
-    items = parseQuestionItems(output);
-    if (items.length > 0) break;
-
-    if (output.trim().length === 0 && activeChunks.length > 1) {
-      activeChunks = activeChunks.slice(0, Math.max(1, Math.floor(activeChunks.length / 2)));
-      warnings.push(
-        `Question derivation returned empty output; retrying with ${activeChunks.length} chunk(s) ` +
-          `(prompt too large for the model).`,
-      );
-      continue;
-    }
-    if (!correctiveUsed) {
-      correctiveUsed = true; // one JSON-only corrective retry for unparseable prose
-      continue;
-    }
-    break; // exhausted
-  }
-  if (audit) audit.parsedItemCount = items.length;
-  if (items.length === 0) {
-    warnings.push('Question derivation failed: no parseable {question, quote} items in the model output.');
-    return [];
-  }
+  if (chunks.length === 0) return [];
 
   const questions: DerivedQuestion[] = [];
-  const seenQuestions = new Set<string>();
-  let duplicates = 0;
-  let missingFields = 0;
-  for (const q of items) {
-    if (!q?.question || !q?.quote) {
-      missingFields++;
-      continue;
-    }
-    const quote = q.quote.trim();
-    // Repeated boilerplate across pages yields the same question per chunk;
-    // keep the first occurrence only.
-    const key = normalize(q.question);
-    if (seenQuestions.has(key)) {
-      duplicates++;
-      continue;
-    }
-    seenQuestions.add(key);
-    if (quote.length < minQuoteChars) {
-      warnings.push(`Dropped question (source quote too short to judge): ${q.question.slice(0, 80)}`);
-      continue;
-    }
+  const seen = new Set<string>();
 
-    // Attribute by content, not by the model's claimed index: prefer the
-    // chunk that actually contains the quote (models frequently misnumber).
-    const claimed = q.chunkIndex === undefined ? undefined : chunks[q.chunkIndex];
-    const containing = chunks.find((c) => normalize(c.text).includes(normalize(quote)));
-    const chunk = containing ?? claimed;
-    if (!chunk) {
-      warnings.push(`Dropped question with invalid chunk index: ${q.question.slice(0, 60)}`);
-      continue;
-    }
-
-    questions.push({
-      // Ensure the question names the product so the cold condition isn't
-      // handicapped by an under-specified "the API"/"the platform" (D12).
-      question: qualifyQuestion(q.question.trim(), productName),
-      sourceUrl: chunk.url,
-      sourcePassage: quote.slice(0, 1200),
-      sourceContext: chunk.text,
-      category: normalizeCategory(q.category),
-    });
+  for (const [i, chunk] of chunks.entries()) {
     if (questions.length >= maxQuestions) break;
+    // Categories are assigned round-robin rather than requested as a set:
+    // independent per-chunk calls cannot observe a global distribution the way
+    // the old "use a MIX across the set" instruction assumed.
+    const category = QUESTION_CATEGORIES[i % QUESTION_CATEGORIES.length];
+    const result = await deriveOne(client, chunk, category, opts, minQuoteChars);
+    if (result.outcome !== 'ok' || !result.question) continue;
+
+    const key = normalize(result.question.question);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    questions.push(result.question);
   }
-  if (duplicates > 0) {
-    warnings.push(`Dropped ${duplicates} duplicate question(s) — repeated content across pages.`);
-  }
-  // Nothing survived even though the model produced items: say why, instead of
-  // letting the caller throw a bare "no usable questions".
-  if (questions.length === 0 && items.length > 0) {
+
+  if (questions.length === 0) {
     warnings.push(
-      missingFields === items.length
-        ? `Question derivation parsed ${items.length} item(s) but kept 0 — none had both a ` +
-            `"question" and a "quote" field (saw keys: ${sampleKeys(items) || 'none'}). ` +
-            `The model likely used different field names.`
-        : `Question derivation parsed ${items.length} item(s) but kept 0 usable question(s) — ` +
-            `see the dropped-question warnings above.`,
-    );
-  }
-  // A model that ignores the new "category" field (small/instruction-weak
-  // models, per D8) leaves every question defaulted to 'direct' — the
-  // per-category breakdown then just restates the flat totals under one key,
-  // silently looking like a no-op decomposition. Say so instead of letting
-  // that pass quietly (degrade-and-warn, not degrade-and-hide, per pipeline
-  // failure policy).
-  if (questions.length > 1 && questions.every((q) => q.category === 'direct')) {
-    warnings.push(
-      `Question derivation returned no non-'direct' categories — the question model likely ` +
-        `ignored the "category" field. scores.*.byCategory will only show 'direct', not a ` +
-        `meaningful breakdown; try a stronger --question-model.`,
+      `Question derivation failed: no usable question came back from any of the ` +
+        `${chunks.length} chunk(s).`,
     );
   }
   return questions;
 }
 
-/** Stricter than the batch `isUsable`: both fields must be present strings. */
+/** A parsed reply is usable only when both fields are present strings. */
 const isSingleUsable = (o: unknown): o is RawQuestion =>
   !!o &&
   typeof o === 'object' &&

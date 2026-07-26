@@ -16,7 +16,7 @@ export {
   repairJsonDelimiters,
 } from './llm/client.js';
 export {
-  questionPrompt,
+  singleQuestionPrompt,
   judgePrompt,
   COLD_SYSTEM,
   groundedSystem,

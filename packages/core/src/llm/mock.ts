@@ -1,7 +1,7 @@
 import type { CompleteParams, CompletionResult, LlmClient } from './client.js';
-import { QUESTION_PROMPT_MARKER } from '../pipeline/prompts.js';
+import { SINGLE_QUESTION_MARKER } from '../pipeline/prompts.js';
 import { JUDGE_PROMPT_MARKER } from '../pipeline/prompts.js';
-import { QUESTION_CATEGORIES, type QuestionCategory } from '../types.js';
+import { type QuestionCategory } from '../types.js';
 
 /** Small deterministic string hash for stable pseudo-random behavior. */
 function hash(s: string): number {
@@ -32,13 +32,13 @@ export class MockClient implements LlmClient {
   }
 
   private route({ system, prompt }: CompleteParams): string {
-    if (prompt.includes(QUESTION_PROMPT_MARKER)) {
+    if (prompt.includes(SINGLE_QUESTION_MARKER)) {
       // "bad-questions" behavior simulates a provider that returns
       // unparseable output (tests the error-surfacing path).
       if (this.model === 'mock:bad-questions') {
         return 'I am sorry, I cannot produce JSON right now.';
       }
-      return this.generateQuestions(prompt);
+      return this.generateQuestion(prompt);
     }
     if (prompt.includes(JUDGE_PROMPT_MARKER)) {
       return this.judge(prompt);
@@ -46,24 +46,19 @@ export class MockClient implements LlmClient {
     return this.answer(prompt, system);
   }
 
-  private generateQuestions(prompt: string): string {
-    const chunks = [...prompt.matchAll(/### CHUNK (\d+)[^\n]*\n([\s\S]*?)(?=### CHUNK \d+|$)/g)];
-    // Cycle categories so --mock exercises the same category mix a real
-    // derivation model is asked for, instead of leaving every question
-    // 'direct' — otherwise the category breakdown is a single row and the
-    // fix this ships looks like a no-op in the demo path.
-    const questions = chunks.slice(0, 12).map(([, idx, body], i) => {
-      const quote = body.trim().split('\n').filter(Boolean).slice(0, 2).join(' ').slice(0, 240);
-      const topic = quote.split(/\s+/).slice(0, 5).join(' ');
-      const category = QUESTION_CATEGORIES[i % QUESTION_CATEGORIES.length];
-      return {
-        question: `What does the documentation say about "${topic}"?`,
-        chunkIndex: Number(idx),
-        quote,
-        category,
-      };
+  /** One question per call, quoting the chunk it was given. */
+  private generateQuestion(prompt: string): string {
+    const body =
+      prompt.match(/DOCUMENTATION EXCERPT \(source: [^)]+\):\n([\s\S]*?)\n\nRules:/)?.[1] ?? '';
+    const quote = body.trim().split('\n').filter(Boolean).slice(0, 2).join(' ').slice(0, 240);
+    const topic = quote.split(/\s+/).slice(0, 5).join(' ');
+    // Echo back the category the prompt asked for, the way a compliant model does.
+    const category = (prompt.match(/category "([a-z-]+)"/)?.[1] ?? 'direct') as QuestionCategory;
+    return JSON.stringify({
+      question: `What does the documentation say about "${topic}"?`,
+      quote,
+      category,
     });
-    return JSON.stringify(questions);
   }
 
   private answer(prompt: string, system?: string): string {
