@@ -24,6 +24,18 @@ Cause: Question derivation failed: The operation was aborted due to timeout
 questions completed reliably on the same hardware, so the boundary sits inside the range
 of configurations a local user would reasonably pick.
 
+### Still whole-batch in 0.1.6
+
+Re-checked 2026-08-01 against **0.1.6**: derivation still issues one call for the whole batch.
+The audit for a 3-chunk run records a single derivation attempt, not one per chunk, so the
+per-chunk derivation floated under "Proposed next step" below is not yet in a released build
+and the request-size scaling described above is unchanged.
+
+At 3 chunks / 4 questions the run completed in ~2.5 min on a 6 GB card, well inside the 120 s
+per-call budget — so this is not a report of a new failure, only confirmation that the shape
+which makes the failure reachable is still present. The workaround remains: keep the
+derivation batch small enough that one call fits.
+
 ## Analysis
 
 Two aggravating factors make this worse than a slow-machine annoyance:

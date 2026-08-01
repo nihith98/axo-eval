@@ -4,6 +4,7 @@
 - **Severity:** high (silently invalidates every cross-run and cross-version comparison)
 - **Area:** `packages/core` — question derivation; `OpenAiCompatClient.complete`
 - **Reported:** 2026-08-01 — external eval-harness test suite, axo-eval 0.1.5 via Ollama
+- **Re-confirmed:** 2026-08-01 on 0.1.6, different model and corpus (see below)
 - **Fixed in:** —
 
 ## Symptom
@@ -35,6 +36,23 @@ runs. That does not rescue the guarantee — a single confirmed divergence under
 inputs is enough to retire a claim of reproducibility — but it is recorded here because
 omitting it would misrepresent the strength of the evidence. n is small: 2 repeated cells,
 of which 1 diverged.
+
+### Still present in 0.1.6, on different hardware and a different corpus
+
+Re-checked 2026-08-01 against **0.1.6**, with a different local model and a different site —
+a large public documentation site reached through its `llms.txt` index rather than the small
+static site above. 5 runs of one configuration, every flag identical, `--question-temperature 0`,
+`--target-temperature 0.8`, seeds 42–46, `--questions 4` over a 3-chunk corpus.
+
+The corpus was byte-identical across all 5 runs (same normalized chunk texts), and the derived
+question set **still diverged**: run 1 produced one set, runs 2–5 produced a different set which
+they then agreed on. So the divergence is not specific to 0.1.5, not specific to one model, and
+not an artifact of a tiny hand-made corpus.
+
+**n, including what agrees:** 5 runs, 2 distinct question sets, 1 divergence — and 4 consecutive
+runs that did reproduce each other. As above, the runs that agreed do not rescue the guarantee,
+but omitting them would overstate the failure rate. Nothing here establishes a mechanism; it
+only widens the range of conditions under which the symptom appears.
 
 ## Root cause
 
