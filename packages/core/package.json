@@ -1,6 +1,7 @@
 {
   "name": "@axo/core",
-  "version": "0.1.5",
+  "version": "0.1.6",
+  "private": true,
   "description": "AXO Agent Answer Accuracy Eval - core pipeline",
   "type": "module",
   "main": "dist/index.js",
