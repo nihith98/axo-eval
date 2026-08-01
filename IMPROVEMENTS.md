@@ -11,6 +11,7 @@ Status legend: `open` · `investigating` · `shipped` · `shipped (pending relea
 
 | ID | Description | Analysis | Resolution | Status | Shipped in |
 |---|---|---|---|---|---|
+| [I12](improvements/I12-llm-request-timeout-not-configurable.md) | No way to raise the 120 s LLM request timeout, and whole-batch derivation exceeds it on slow local hardware | The timeout is hardcoded in the client while the derivation request grows with chunk count × requested questions, so the configurations most likely to exceed it are exactly the small-model ones `--preset local-small` exists to serve | `--request-timeout <ms>` proposed, not built; sizing the timeout from the planned completion budget would be the alternative | open | — |
 | [I11](improvements/I11-verify-inflation-not-stripe-specific.md) | Is the 100%-grounded inflation Stripe-specific or systemic? | [I3]/[I4] should generalize, but unconfirmed against a second docs site | Needs a live multi-site run — not attempted | open | — |
 | [I10](improvements/I10-benchmark-gemma-vs-other-models.md) | Benchmark gemma vs. other target models on Stripe docs | Pure "go run it" task; [I1] already unblocks it | Needs a live run with API keys — not attempted | open | — |
 | [I9](improvements/I9-multi-model-comparison-mode.md) | No CLI mode to compare several target models in one run | Per-role model selection already exists ([I1]); this is a new CLI/UX feature, not a fix | `--target-compare` flag proposed, not built | descoped | — |
