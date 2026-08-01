@@ -1,12 +1,12 @@
 # I4 — Judge `unanswerable` verdict silently dropped hard questions from scoring
 
-- **Status:** shipped (pending release)
+- **Status:** shipped
 - **Priority:** critical — load-bearing for [I3]; without this fix, I3 ships a no-op
 - **Area:** `packages/core` — `pipeline/prompts.ts` (`judgePrompt`, `unanswerableRule`),
   `pipeline/judge.ts` (`gradeOne`)
 - **Reported:** 2026-07-25 — found while implementing [I3], not in the original
   `IMPROVEMENTS.md` notes
-- **Shipped in:** 0.1.5 (pending)
+- **Shipped in:** 0.1.5
 
 ## Fix (0.1.5)
 `judgePrompt`'s `unanswerableRule()` is now scoped by question category. For `'direct'` questions,

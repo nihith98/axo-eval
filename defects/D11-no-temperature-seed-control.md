@@ -1,10 +1,10 @@
 # D11 — No temperature/seed control: nondeterministic judge and coin-flip derivation
 
-- **Status:** fixed (pending release)
+- **Status:** fixed
 - **Severity:** medium (undermines reproducibility and makes derivation failures stochastic)
 - **Area:** `packages/core` — `llm/openai.ts` (request body), `llm/client.ts` (`CompleteParams`), config
 - **Reported:** 2026-07-24 — 0.1.3 local-model run matrix (`E:\Fable5\eval_reports\0.1.3\`)
-- **Fixed in:** 0.1.4 (pending)
+- **Fixed in:** 0.1.4
 
 ## Fix (0.1.4)
 `CompleteParams` gained `temperature` and `seed`; `openai.ts` sends each only when defined —

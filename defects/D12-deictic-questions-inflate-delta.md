@@ -1,10 +1,10 @@
 # D12 — Deictic questions handicap the cold condition and inflate the grounding delta
 
-- **Status:** fixed (pending release)
+- **Status:** fixed
 - **Severity:** low (biases the headline delta upward, but in the tool's "favorable" direction)
 - **Area:** `packages/core` — `pipeline/prompts.ts` (question prompt), `pipeline/questions.ts` (validation)
 - **Reported:** 2026-07-24 — 0.1.3 local-model run matrix (`E:\Fable5\eval_reports\0.1.3\`)
-- **Fixed in:** 0.1.4 (pending)
+- **Fixed in:** 0.1.4
 
 ## Fix (0.1.4)
 `questionPrompt` takes an optional `productName` and, when known, instructs the model to name the

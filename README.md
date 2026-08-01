@@ -161,10 +161,10 @@ Then open `http://localhost:8787` in a browser. Paste a docs URL, watch the run,
 ## How it works
 
 1. **Ingest** — discovers `llms-full.txt`/`llms.txt` at your origin root (falls back to `sitemap.xml`, then same-origin links), extracts readable text from up to 25 pages.
-2. **Question derivation** — a (typically cheap) model generates realistic developer questions, each anchored to a verbatim source passage.
+2. **Question derivation** — a (typically cheap) model generates realistic developer questions, each anchored to a verbatim source passage and tagged with a category: `direct` (answer stated plainly), `semantic-stress` (plausible-but-wrong bait), `ambiguous` (missing a qualifier the docs resolve), or `edge-case` (a boundary condition, which the docs may or may not state) — a mix that stress-tests more than "is it in the docs."
 3. **Dual-condition run** — the target model answers each question cold and grounded.
 4. **LLM-as-judge** — each answer is graded `correct` / `partial` / `incorrect` (+ hallucination flag) against the source passage *only*.
-5. **Report** — accuracy per condition, the cold-vs-grounded delta, and every wrong answer next to what your docs actually say.
+5. **Report** — accuracy per condition (overall and broken down by question category), the cold-vs-grounded delta, and every wrong answer next to what your docs actually say.
 
 Sites without an `llms.txt` still get a report — the grounded condition uses extracted page text, answering "what would grounding do for you".
 

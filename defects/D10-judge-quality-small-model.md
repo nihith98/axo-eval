@@ -1,10 +1,10 @@
 # D10 — Judge quality at small scale: out-of-enum verdicts, rubric violations, no unanswerable escape, degenerate answers scored
 
-- **Status:** fixed (pending release)
+- **Status:** fixed
 - **Severity:** medium (distorts the accuracy signal the tool exists to produce)
 - **Area:** `packages/core` — `pipeline/judge.ts`, `pipeline/prompts.ts`, `pipeline/runner.ts`
 - **Reported:** 2026-07-24 — 0.1.3 local-model run matrix (`E:\Fable5\eval_reports\0.1.3\`)
-- **Fixed in:** 0.1.4 (pending)
+- **Fixed in:** 0.1.4
 
 ## Fix (0.1.4)
 `judge.ts` `normalizeVerdict()` maps case/punctuation variants ("Correct." → correct) and, on an

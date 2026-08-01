@@ -1,10 +1,10 @@
 # I5 — Judge parameter audit
 
-- **Status:** shipped (pending release)
+- **Status:** shipped
 - **Priority:** high
 - **Area:** repo root — `JUDGE_PARAMETER_AUDIT.md`
 - **Reported:** 2026-07-25 — Stripe docs testing session (`IMPROVEMENTS.md` §1b)
-- **Shipped in:** 0.1.5 (pending)
+- **Shipped in:** 0.1.5
 
 ## Fix (0.1.5)
 `JUDGE_PARAMETER_AUDIT.md` documents every current judge-role parameter (`judgeModel`,

@@ -1,10 +1,10 @@
 # D6 — Grounded condition scores below cold because grounding uses the llms.txt index, not page content
 
-- **Status:** fixed (pending release)
+- **Status:** fixed
 - **Severity:** high (inverts the tool's headline signal — grounding appears to *hurt* accuracy)
 - **Area:** `packages/core` — `ingest/index.ts`, `pipeline/grounding.ts` (new), `pipeline/runner.ts`, `index.ts`
 - **Reported:** 2026-07-22 — playground run against https://docs.stripe.com/ showed grounded < cold
-- **Fixed in:** 0.1.3 (pending)
+- **Fixed in:** 0.1.3
 
 ## Symptom
 On sites whose `llms.txt` is an *index* (Stripe, most large docs), the grounded condition

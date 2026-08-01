@@ -1,10 +1,10 @@
 # D13 — Grounded answers come back empty because grounding isn't budgeted to the context window
 
-- **Status:** fixed (pending release)
+- **Status:** fixed
 - **Severity:** medium (grounded condition silently loses answers on the untuned default config)
 - **Area:** `packages/core` — `pipeline/grounding.ts`, `pipeline/budget.ts`
 - **Reported:** 2026-07-24 — found by the 0.1.4 re-run matrix (`E:\Fable5\eval_reports\0.1.4\run-01-default`)
-- **Fixed in:** 0.1.4 (pending)
+- **Fixed in:** 0.1.4
 
 ## Symptom
 With `--ctx 4096` but the default `maxGroundingChars` (60000), grounded answers return empty and are
