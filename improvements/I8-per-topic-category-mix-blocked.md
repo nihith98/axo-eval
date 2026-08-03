@@ -2,7 +2,7 @@
 
 - **Status:** descoped
 - **Priority:** medium
-- **Area:** `packages/core` — `pipeline/prompts.ts` (`questionPrompt`), `pipeline/questions.ts`
+- **Area:** `packages/core` — `pipeline/prompts.ts` (`singleQuestionPrompt`), `pipeline/questions/derive.ts`
 - **Reported:** 2026-07-25 — Stripe docs testing session (`IMPROVEMENTS.md` §Priority 2)
 - **Shipped in:** —
 
@@ -25,6 +25,16 @@ Relaxing the per-chunk cap to allow 2–3 questions per chunk (one per category)
   near-identical questions on the same chunk as duplicates (repeated-boilerplate protection) —
   multiple *legitimately different* questions on one chunk need a different dedup signal than "same
   normalized text."
+
+> **Reconciled 2026-08-03** against the per-chunk derivation merge. The named files no longer
+> exist: `questionPrompt` is now `singleQuestionPrompt` and `questions.ts` is the `questions/`
+> module (`derive.ts` holds the loop, `chunking.ts` the dedup). The cap is now *structural*, not a
+> prompt instruction — derivation issues one call per chunk asking for one question of one
+> assigned category, so "N categories per chunk" means N calls per chunk (or one call asking for
+> N), and the cost estimate above must be redone on that shape. Near-duplicate dropping
+> (`chunkSimilarityThreshold`, Jaccard) already landed, so the dedup half of the concern is
+> partly paid — but it now compares *chunks*, and multiple questions per chunk would still need a
+> question-level signal.
 
 ## Why this wasn't built this pass
 Flagged explicitly rather than left silently unaddressed under an otherwise-complete-looking

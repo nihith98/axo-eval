@@ -14,7 +14,7 @@ npx axo-eval@latest run https://hono.dev --mock
 2. Derives real questions from the docs.
 3. Answers each question twice — once cold, once grounded in the docs.
 4. Judges both with an LLM-as-judge and scores accuracy.
-5. Writes `report.html`, `report.json`, `badge.svg`, `summary.md`, and `questions-audit.json` (the derivation record, for debugging a run).
+5. Writes `report.html`, `report.json`, `badge.svg`, `summary.md`, and `questions-audit.json` (the derivation record, for debugging a run — versioned by `auditSchemaVersion`).
 
 ## Usage
 

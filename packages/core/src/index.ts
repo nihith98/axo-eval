@@ -5,7 +5,14 @@ import { planGrounding } from './pipeline/grounding.js';
 import { runDualConditions } from './pipeline/runner.js';
 import { judgeAnswers } from './pipeline/judge.js';
 import { scoreAll } from './pipeline/score.js';
-import { DEFAULTS, type EvalAudit, type EvalConfig, type EvalReport, type ProgressCallback } from './types.js';
+import {
+  AUDIT_SCHEMA_VERSION,
+  DEFAULTS,
+  type EvalAudit,
+  type EvalConfig,
+  type EvalReport,
+  type ProgressCallback,
+} from './types.js';
 
 export * from './types.js';
 export {
@@ -41,6 +48,10 @@ export async function runEval(
   onProgress?: ProgressCallback,
   audit?: EvalAudit,
 ): Promise<EvalReport> {
+  // Stamped before anything can throw: the audit is persisted on the failure
+  // path too, and a file with no version is exactly what I13 is about.
+  if (audit) audit.auditSchemaVersion = AUDIT_SCHEMA_VERSION;
+
   const targetModel = config.targetModel ?? defaultModelFor('target');
   const questionModel = config.questionModel ?? defaultModelFor('questions');
   const judgeModel = config.judgeModel ?? defaultModelFor('judge');

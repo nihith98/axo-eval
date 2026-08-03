@@ -1,10 +1,10 @@
 # I13 — `questions-audit.json` is unversioned, and its shape has already forked
 
-- **Status:** open
+- **Status:** shipped (pending release)
 - **Priority:** medium (silently mis-measures derivation metrics for any downstream consumer)
 - **Area:** `packages/core` — `EvalAudit`; `packages/cli` — audit serialization
 - **Reported:** 2026-08-01 — external eval-harness test suite, axo-eval 0.1.5 and 0.1.6 via Ollama
-- **Shipped in:** —
+- **Shipped in:** — (built 2026-08-03, unreleased)
 
 ## Finding
 
@@ -36,11 +36,17 @@ assumption a consumer is most likely to make:
 - Form B comes from the unmerged `feat/question-generation-per-chunk` branch, where per-chunk
   derivation replaces the whole-batch call.
 
-So form B is real and produces artifacts today, but it belongs to **an unmerged branch, not to a
-version range**. A consumer that wrote "form B for versions above 0.1.5" would be wrong about
-0.1.6 and would silently mis-report every derivation metric for it. Worse, the shape will change
-under some *released* version the moment that branch merges, with nothing in the file to signal
-it. A version field on the audit removes the guess in both directions.
+So form B is real and produces artifacts today, but at the time of reporting it belonged to
+**an unmerged branch, not to a version range**. A consumer that wrote "form B for versions above
+0.1.5" would be wrong about 0.1.6 and would silently mis-report every derivation metric for it.
+Worse, the shape would change under some *released* version the moment that branch merged, with
+nothing in the file to signal it. A version field on the audit removes the guess in both
+directions.
+
+> **Update 2026-08-03:** `feat/question-generation-per-chunk` has since merged, so form B is now
+> what `main` writes. The version field landed in the same change — the next release is therefore
+> the first one whose audit shape is self-identifying, and no released version ever emits form B
+> unversioned.
 
 **n, including what disagrees:** two released versions observed (0.1.5 and 0.1.6), both form A;
 form B observed only in artifacts produced by the branch above. Not established: that no released
@@ -73,6 +79,20 @@ axo-eval run <url> --mock --questions 4 --pages 10 --ctx 4096 \
 
 Then compare the two files in `./run-a`: `report.json` has a `schemaVersion` key,
 `questions-audit.json` has no version key of any kind.
+
+## Resolution — shipped 2026-08-03 (unreleased)
+
+`AUDIT_SCHEMA_VERSION` in `packages/core/src/types.ts`, stamped onto the audit sink as the
+first statement of `runEval` — before ingestion, so the audit the CLI writes on the failure
+path carries it too.
+
+**The number starts at 2, not 1.** Form A shipped unversioned in 0.1.5 and 0.1.6 and those
+artifacts can never gain the field, so treating absence as version 1 leaves no number meaning
+two different things. A consumer reads: no field → form A; `2` → form B; anything else →
+unrecognized, fail loudly.
+
+Covered by two tests in `packages/core/test/run-eval.test.ts` — the successful run and the
+hard-fail-before-derivation path, which is the one that would have silently regressed.
 
 ## Related
 

@@ -102,7 +102,7 @@ npx axo-eval run https://hono.dev --target gpt-4.1-mini
 
 > Already have `OPENAI_API_KEY` (and optionally `OPENAI_BASE_URL`) exported? axo-eval reads those as fallbacks when the matching `LLM_*` vars are unset, so an existing OpenAI key just works — you only need to set `LLM_MODEL` to choose the model.
 
-Outputs land in `./axo-eval-report/`: `report.html` (shareable), `report.json` (canonical, schema v1), `badge.svg` (embed it), `summary.md`, and `questions-audit.json` (the derivation record — chunks fed to the question model and its verbatim output, for debugging a run).
+Outputs land in `./axo-eval-report/`: `report.html` (shareable), `report.json` (canonical, schema v1), `badge.svg` (embed it), `summary.md`, and `questions-audit.json` (the derivation record — chunks fed to the question model and its verbatim output, for debugging a run; `auditSchemaVersion` 2, one entry per per-chunk derivation call in `derivationCalls`).
 
 ### Running from a clone (for development or the web playground)
 

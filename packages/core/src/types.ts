@@ -232,6 +232,23 @@ export interface DerivationCall {
 }
 
 /**
+ * Version of the `EvalAudit` shape written to `questions-audit.json`. Bump it
+ * whenever the derivation record changes shape, the way `EvalReport` carries
+ * `schemaVersion` (D4, I13).
+ *
+ * - **(absent)** — the whole-batch record released as 0.1.5 and 0.1.6:
+ *   `derivationPrompt`, `derivationRawOutputs[]`, `parsedItemCount`. Version 1
+ *   by implication; those artifacts exist and can never gain the field.
+ * - **2** — per-chunk derivation: `derivationCalls[]`, one entry per call.
+ *
+ * Starting at 2 keeps every number unambiguous — no version identifies both
+ * shapes. `derivationCalls.length` (calls) and `derivationRawOutputs.length`
+ * (batch attempts) count different things, so a consumer that reads one as the
+ * other gets a wrong number that looks right.
+ */
+export const AUDIT_SCHEMA_VERSION = 2;
+
+/**
  * Optional audit sink. `runEval` fills this in-place as it goes, so a caller
  * that passes one can persist exactly what the question-derivation model was
  * fed and what it returned — verbatim — for inspection. Populated even when the
@@ -239,6 +256,8 @@ export interface DerivationCall {
  * output matters most. Not part of the EvalReport contract.
  */
 export interface EvalAudit {
+  /** Shape of this record — see AUDIT_SCHEMA_VERSION. Stamped by `runEval`. */
+  auditSchemaVersion?: typeof AUDIT_SCHEMA_VERSION;
   url?: string;
   questionModel?: string;
   generatedAt?: string;

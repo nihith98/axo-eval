@@ -5,7 +5,7 @@ import { renderHtml } from '../src/report/html.js';
 import { renderMarkdown } from '../src/report/markdown.js';
 import { deriveQuestions } from '../src/pipeline/questions/index.js';
 import { MockClient } from '../src/llm/mock.js';
-import type { EvalReport, IngestedPage } from '../src/types.js';
+import type { EvalAudit, EvalReport, IngestedPage } from '../src/types.js';
 import { startFixtureSite } from './fixture-site.js';
 
 const page = (url: string, text: string): IngestedPage => ({ url, text });
@@ -172,6 +172,61 @@ describe('runEval end-to-end (mock models, fixture site)', () => {
           maxPages: 2,
         }),
       ).rejects.toThrow(/No usable documentation/);
+    } finally {
+      await empty.close();
+    }
+  });
+});
+
+// I13: the audit's derivation record has already changed shape once (whole-batch
+// derivationPrompt/derivationRawOutputs/parsedItemCount -> per-chunk
+// derivationCalls[]) with nothing in the file to say which one a consumer holds.
+describe('audit carries a schema version (I13)', () => {
+  it('stamps the current version on a successful run', async () => {
+    const site = await startFixtureSite();
+    try {
+      const audit: EvalAudit = {};
+      await runEval(
+        {
+          url: `${site.baseUrl}/`,
+          targetModel: 'mock:default',
+          questionModel: 'mock:default',
+          judgeModel: 'mock:default',
+          maxQuestions: 4,
+          maxPages: 3,
+        },
+        undefined,
+        audit,
+      );
+      // 2, not 1: the unversioned shape released as 0.1.5/0.1.6 is version 1 by
+      // implication, so no number is ambiguous between the two forms.
+      expect(audit.auditSchemaVersion).toBe(2);
+      expect(audit.derivationCalls).toBeDefined();
+    } finally {
+      await site.close();
+    }
+  });
+
+  it('stamps the version even when the run hard-fails before derivation', async () => {
+    const empty = await startFixtureSite({ llmsTxt: false });
+    try {
+      const audit: EvalAudit = {};
+      await expect(
+        runEval(
+          {
+            url: `${empty.baseUrl}/nope-does-not-exist`,
+            targetModel: 'mock:default',
+            questionModel: 'mock:default',
+            judgeModel: 'mock:default',
+            maxPages: 2,
+          },
+          undefined,
+          audit,
+        ),
+      ).rejects.toThrow(/No usable documentation/);
+      // The CLI writes questions-audit.json on the failure path too — that file
+      // needs a version as much as a successful one does.
+      expect(audit.auditSchemaVersion).toBe(2);
     } finally {
       await empty.close();
     }

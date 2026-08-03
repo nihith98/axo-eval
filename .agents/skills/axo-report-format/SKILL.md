@@ -36,6 +36,23 @@ interface EvalReport {
 
 Rules: schema changes bump `schemaVersion` and keep renderers backward-compatible for one version. `groundingMode`, `category`, and `byCategory` were added additively after v1 shipped — old reports and renderers that ignore them still work; treat any absent field as "not present", not an error. Accuracy is always stored 0..1; render as `%` with no decimals ≥10%, one decimal below.
 
+## `questions-audit.json` (`EvalAudit`) — versioned separately
+
+Not part of `EvalReport`, but it is a second artifact the CLI writes on every run
+(including hard-fails) and consumers script against it too. It carries its own
+`auditSchemaVersion`, stamped by `runEval` before anything can throw:
+
+- **absent** — the whole-batch record released as 0.1.5/0.1.6: `derivationPrompt`,
+  `derivationRawOutputs[]`, `parsedItemCount`. Version 1 by implication; those files exist
+  and can never gain the field.
+- **2** — per-chunk derivation: `derivationCalls[]`, one entry per call (prompt, verbatim
+  `rawOutput`, `finishReason`, `outcome`).
+
+Bump `AUDIT_SCHEMA_VERSION` in `types.ts` whenever the derivation record changes shape. The
+numbering starts at 2 so no version identifies both shapes — `derivationCalls.length` counts
+calls and `derivationRawOutputs.length` counts batch attempts, different quantities that a
+consumer reading one as the other turns into a wrong number that looks right (I13).
+
 ## Renderers
 
 | Output | Module | Conventions |
