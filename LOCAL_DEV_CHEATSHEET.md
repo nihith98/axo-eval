@@ -73,9 +73,13 @@ npm run dev -w apps/playground
 # → http://localhost:8787
 ```
 
-Open the UI, paste a docs URL, and the model/temperature/token knobs in the form
-override the env-var defaults per run (server clamps them — see `src/server.ts`).
-Health check: `curl http://localhost:8787/healthz`.
+Open the UI, paste a docs URL, and the knobs in the form's "advanced" section
+override the env-var defaults per run: the three model roles (target, question,
+judge) plus run size and chunking (`questions`, `pages`, `grounding-chars`,
+`chunk-size`, `max-chunks`, `chunks-per-page`, `min-quote-chars`). The server
+clamps every numeric value regardless of what the client sends — see `num()` in
+`src/server.ts`. Temperature and `--seed` are **not** exposed in the UI; they are
+CLI-only. Health check: `curl http://localhost:8787/healthz`.
 
 ---
 
