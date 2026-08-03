@@ -16,7 +16,7 @@ describe('degenerate-answer guard (D10)', () => {
   it('errors (excludes from scoring) when the model keeps returning a stub answer', async () => {
     // run-01 Q8 grounded answer was literally "The" — an infra artifact that
     // must not be scored as a genuine incorrect.
-    const target: LlmClient = { model: 'stub', complete: async () => 'The' };
+    const target: LlmClient = { model: 'stub', complete: async () => ({ text: 'The' }) };
     const results = await runDualConditions(target, question(), ['grounding']);
     expect(results[0].cold.error).toMatch(/degenerate/i);
     expect(results[0].grounded.error).toMatch(/degenerate/i);
@@ -31,7 +31,7 @@ describe('degenerate-answer guard (D10)', () => {
         const key = system && system.includes('DOCUMENTATION CONTEXT') ? 'grounded' : 'cold';
         const n = seen.get(key) ?? 0;
         seen.set(key, n + 1);
-        return n === 0 ? 'The' : 'The default rate limit is 120 requests per minute.';
+        return { text: n === 0 ? 'The' : 'The default rate limit is 120 requests per minute.' };
       },
     };
     const results = await runDualConditions(target, question(), ['grounding']);
@@ -48,7 +48,7 @@ describe('target temperature/seed (D11)', () => {
       model: 'stub',
       complete: async ({ temperature, seed }) => {
         captured.push({ temperature, seed });
-        return 'A complete answer that is comfortably long enough to keep.';
+        return { text: 'A complete answer that is comfortably long enough to keep.' };
       },
     };
     await runDualConditions(target, question(), ['grounding'], undefined, undefined, 0.2, 5);
@@ -65,7 +65,7 @@ describe('target temperature/seed (D11)', () => {
       model: 'stub',
       complete: async ({ temperature }) => {
         captured.push(temperature);
-        return 'A complete answer that is comfortably long enough to keep.';
+        return { text: 'A complete answer that is comfortably long enough to keep.' };
       },
     };
     await runDualConditions(target, question(), ['grounding']);

@@ -68,11 +68,13 @@ describe('parseArgs', () => {
       questions: 6,
       pages: 10,
       chunkSize: 800,
-      maxChunks: 5,
-      chunksPerPage: 1,
       groundingChars: 3000,
       contextTokens: 4096,
     });
+    // The chunk budget now derives from --questions instead of being pinned by
+    // the preset (see planChunkBudget); explicit overrides still win as flags.
+    expect(preset.maxChunks).toBeUndefined();
+    expect(preset.chunksPerPage).toBeUndefined();
     // An explicit flag beats the preset default for the same knob.
     const overridden = parseArgs([
       'run', 'https://docs.example.com', '--preset', 'local-small', '--questions', '10', '--ctx', '8192',

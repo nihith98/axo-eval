@@ -152,7 +152,12 @@ export interface EvalConfig {
   questionTemperature?: number;
   /** Sampling temperature for the judge (D11); defaults to 0. */
   judgeTemperature?: number;
-  /** Sampling seed for reproducible runs (D11), applied to every role. */
+  /**
+   * Sampling seed (D11), sent on every role's request. Not a reproducibility
+   * guarantee: it is only as deterministic as the endpoint honours it, and
+   * question derivation has been observed to diverge under identical inputs
+   * against an OpenAI-compatible local endpoint (D16).
+   */
   seed?: number;
   /** Question-derivation chunk size in characters. */
   chunkSize?: number;
@@ -197,6 +202,53 @@ export interface IngestedPage {
 }
 
 /**
+ * Why one chunk's derivation call ended the way it did. Declared here rather
+ * than in the pipeline because `DerivationCall` (below) records it and `types.ts`
+ * is the leaf module — `pipeline/questions/derive.ts` re-exports it as
+ * `ChunkOutcome`. One definition, so the tally and the audit can never drift.
+ */
+export type DerivationOutcome =
+  | 'ok'
+  | 'empty'
+  | 'unparseable'
+  | 'truncated'
+  | 'quote-too-short'
+  | 'quote-not-in-chunk'
+  | 'near-duplicate'
+  /** The call itself never completed: bad base URL, 401, connection refused. */
+  | 'call-failed';
+
+/** One per-chunk derivation call, captured verbatim for inspection. */
+export interface DerivationCall {
+  chunkIndex: number;
+  url: string;
+  requestedCategory: QuestionCategory;
+  prompt: string;
+  /** Verbatim completion text, captured pre-parse. */
+  rawOutput: string;
+  /** Provider stop reason; "length" means the reply was cut off. */
+  finishReason?: string;
+  outcome: DerivationOutcome;
+}
+
+/**
+ * Version of the `EvalAudit` shape written to `questions-audit.json`. Bump it
+ * whenever the derivation record changes shape, the way `EvalReport` carries
+ * `schemaVersion` (D4, I13).
+ *
+ * - **(absent)** — the whole-batch record released as 0.1.5 and 0.1.6:
+ *   `derivationPrompt`, `derivationRawOutputs[]`, `parsedItemCount`. Version 1
+ *   by implication; those artifacts exist and can never gain the field.
+ * - **2** — per-chunk derivation: `derivationCalls[]`, one entry per call.
+ *
+ * Starting at 2 keeps every number unambiguous — no version identifies both
+ * shapes. `derivationCalls.length` (calls) and `derivationRawOutputs.length`
+ * (batch attempts) count different things, so a consumer that reads one as the
+ * other gets a wrong number that looks right.
+ */
+export const AUDIT_SCHEMA_VERSION = 2;
+
+/**
  * Optional audit sink. `runEval` fills this in-place as it goes, so a caller
  * that passes one can persist exactly what the question-derivation model was
  * fed and what it returned — verbatim — for inspection. Populated even when the
@@ -204,17 +256,15 @@ export interface IngestedPage {
  * output matters most. Not part of the EvalReport contract.
  */
 export interface EvalAudit {
+  /** Shape of this record — see AUDIT_SCHEMA_VERSION. Stamped by `runEval`. */
+  auditSchemaVersion?: typeof AUDIT_SCHEMA_VERSION;
   url?: string;
   questionModel?: string;
   generatedAt?: string;
   /** Chunks fed to the question model (the derivation input). */
   chunks?: { url: string; text: string }[];
-  /** The exact derivation prompt sent to the model. */
-  derivationPrompt?: string;
-  /** Verbatim LLM completion(s), one entry per attempt (captured pre-parse). */
-  derivationRawOutputs?: string[];
-  /** How many items the model's JSON parsed into (before quality filtering). */
-  parsedItemCount?: number;
+  /** One entry per per-chunk derivation call, in order. */
+  derivationCalls?: DerivationCall[];
   /** Questions that survived derivation + filtering. */
   derivedQuestions?: DerivedQuestion[];
   warnings?: string[];

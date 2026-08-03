@@ -59,7 +59,7 @@ Replace `https://docs.example.com` with the docs site you want to evaluate.
 | `--target-temperature`   | Sampling temperature for the model under test                                                                                                                            | provider default (what real users get) |
 | `--judge-temperature`    | Judge sampling temperature                                                                                                                                               | `0` (deterministic)                    |
 | `--question-temperature` | Question-derivation sampling temperature                                                                                                                                 | `0`                                    |
-| `--seed`                 | Sampling seed applied to all roles, for reproducible runs                                                                                                                | none                                   |
+| `--seed`                 | Sampling seed, sent on every role's request. **Does not guarantee reproducible runs** — it is only as deterministic as the endpoint's seed support, and question derivation has been observed to diverge under identical flags on a local OpenAI-compatible endpoint (D16, seen on 0.1.5 and 0.1.6) | none                                   |
 | `--preset <name>`        | Apply a bundle of the above tuned for a scenario. Only `local-small` exists today (~4k-context local models like Ollama gemma); explicit flags still win over the preset | none                                   |
 | `--out`                  | Output directory for `report.json` / `report.html` / `badge.svg` / `summary.md` / `questions-audit.json`                                                                 | `./axo-eval-report`                    |
 | `--min-score`            | Exit non-zero if grounded accuracy is below this percentage (0–100)                                                                                                      | none (always exit 0 on success)        |
@@ -79,8 +79,8 @@ npx axo-eval run https://docs.example.com \
   --preset local-small
 ```
 
-`local-small` sets: `questions=6`, `pages=10`, `chunk-size=800`, `max-chunks=5`,
-`chunks-per-page=1`, `grounding-chars=3000`, `ctx=4096`.
+`local-small` sets: `questions=6`, `pages=10`, `chunk-size=800`,
+`grounding-chars=3000`, `ctx=4096`. The chunk budget derives from `--questions`.
 
 ## Zero-setup sanity check (no LLM, no network cost)
 

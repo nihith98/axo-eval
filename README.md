@@ -1,5 +1,9 @@
 # axo-eval — Agent Answer Accuracy
 
+[![npm](https://img.shields.io/npm/v/axo-eval)](https://www.npmjs.com/package/axo-eval)
+[![CI](https://github.com/nihith98/axo-eval/actions/workflows/ci.yml/badge.svg)](https://github.com/nihith98/axo-eval/actions/workflows/ci.yml)
+[![license](https://img.shields.io/npm/l/axo-eval)](./LICENSE)
+
 **How accurately do AI models (ChatGPT, Claude, coding agents) answer real developer questions about *your* docs — and does your `llms.txt` actually help?**
 
 axo-eval derives realistic developer questions from your documentation, asks a model each question twice — **cold** (no context) and **grounded** (with your site's `llms.txt` in context) — grades every answer against your own docs with an LLM judge, and produces a shareable report of exactly what models get wrong.
@@ -98,7 +102,7 @@ npx axo-eval run https://hono.dev --target gpt-4.1-mini
 
 > Already have `OPENAI_API_KEY` (and optionally `OPENAI_BASE_URL`) exported? axo-eval reads those as fallbacks when the matching `LLM_*` vars are unset, so an existing OpenAI key just works — you only need to set `LLM_MODEL` to choose the model.
 
-Outputs land in `./axo-eval-report/`: `report.html` (shareable), `report.json` (canonical, schema v1), `badge.svg` (embed it), `summary.md`.
+Outputs land in `./axo-eval-report/`: `report.html` (shareable), `report.json` (canonical, schema v1), `badge.svg` (embed it), `summary.md`, and `questions-audit.json` (the derivation record — chunks fed to the question model and its verbatim output, for debugging a run; `auditSchemaVersion` 2, one entry per per-chunk derivation call in `derivationCalls`).
 
 ### Running from a clone (for development or the web playground)
 

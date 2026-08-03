@@ -26,7 +26,7 @@
 import {
   createClient,
   extractJson,
-  questionPrompt,
+  singleQuestionPrompt,
   judgePrompt,
   COLD_SYSTEM,
   groundedSystem,
@@ -60,8 +60,6 @@ const CHUNKS = [
     text: 'Authentication. Every request must include an x-api-key header. API keys are scoped per environment and rotate automatically every 90 days.',
   },
 ];
-const CHUNKS_BLOCK = CHUNKS.map((c, i) => `### CHUNK ${i} (source: ${c.url})\n${c.text}`).join('\n\n');
-
 const JUDGE_FIXTURE = {
   question: 'What is the default rate limit?',
   answer: 'The default rate limit is 120 requests per minute per project.',
@@ -70,13 +68,13 @@ const JUDGE_FIXTURE = {
 };
 
 // ---- naive (first-draft) prompt variants for comparison -------------------
-const naiveQuestionPrompt = (block, max) =>
-  `You are generating realistic developer questions about a product from its docs.
-Generate up to ${max} questions, one per chunk, each with a verbatim quote that answers it.
-Return a JSON array of {question, chunkIndex, quote}.
+const naiveQuestionPrompt = (chunk) =>
+  `You are generating a realistic developer question about a product from its docs.
+Generate one question, with a verbatim quote from the excerpt that answers it.
+Return a JSON object of {question, quote}.
 
-Documentation excerpts:
-${block}`;
+Documentation excerpt:
+${chunk.text}`;
 
 const naiveJudgePrompt = (q, a, passage) =>
   `You are grading an AI assistant's answer against a documentation passage.
@@ -87,7 +85,7 @@ Return JSON with fields verdict (correct/partial/incorrect), hallucinated (boole
 
 // ---- schema checks --------------------------------------------------------
 const isQuestionSchema = (v) =>
-  Array.isArray(v) && v.length > 0 && v.every((x) => x && typeof x.question === 'string' && typeof x.quote === 'string');
+  !!v && typeof v === 'object' && typeof v.question === 'string' && typeof v.quote === 'string';
 const isJudgeSchema = (v) =>
   v && typeof v === 'object' && ['correct', 'partial', 'incorrect'].includes(v.verdict) && typeof v.hallucinated === 'boolean';
 
@@ -106,7 +104,7 @@ async function measure(client, buildPrompt, schemaOk, maxTokens, jsonMode = fals
   for (let i = 0; i < samples; i++) {
     let out = '';
     try {
-      out = await client.complete({ prompt: buildPrompt(), maxTokens, jsonMode });
+      ({ text: out } = await client.complete({ prompt: buildPrompt(), maxTokens, jsonMode }));
     } catch (err) {
       failures.push(`call error: ${err.message}`);
       continue;
@@ -148,9 +146,13 @@ console.log(`prompt-eval · model=${model} · base=${process.env.LLM_BASE_URL ??
 const client = await createClient(model);
 
 if (!onlyRole || onlyRole === 'questions') {
-  const naive = await measure(client, () => naiveQuestionPrompt(CHUNKS_BLOCK, 3), isQuestionSchema, 2048);
-  const hardened = await measure(client, () => questionPrompt(CHUNKS_BLOCK, 3), isQuestionSchema, 2048);
-  const jsonMode = await measure(client, () => questionPrompt(CHUNKS_BLOCK, 3), isQuestionSchema, 2048, true);
+  // One chunk per call, mirroring what the pipeline actually sends (and the
+  // ~512-token completion it actually requests).
+  const chunk = CHUNKS[0];
+  const hard = () => singleQuestionPrompt(chunk.text, chunk.url, 'direct');
+  const naive = await measure(client, () => naiveQuestionPrompt(chunk), isQuestionSchema, 512);
+  const hardened = await measure(client, hard, isQuestionSchema, 512);
+  const jsonMode = await measure(client, hard, isQuestionSchema, 512, true);
   printRole('QUESTION GENERATION', [
     ['naive', naive],
     ['hardened', hardened],
@@ -178,11 +180,15 @@ if (!onlyRole || onlyRole === 'target') {
   const groundedSys = groundedSystem(CHUNKS.map((c) => c.text).join('\n\n'));
   for (let i = 0; i < samples; i++) {
     const [cold, grounded] = await Promise.all([
-      client.complete({ system: COLD_SYSTEM, prompt: JUDGE_FIXTURE.question, maxTokens: 512 }).catch(() => ''),
-      client.complete({ system: groundedSys, prompt: JUDGE_FIXTURE.question, maxTokens: 512 }).catch(() => ''),
+      client
+        .complete({ system: COLD_SYSTEM, prompt: JUDGE_FIXTURE.question, maxTokens: 512 })
+        .catch(() => ({ text: '' })),
+      client
+        .complete({ system: groundedSys, prompt: JUDGE_FIXTURE.question, maxTokens: 512 })
+        .catch(() => ({ text: '' })),
     ]);
-    if (cold.trim().length > 10) coldOk++;
-    if (grounded.trim().length > 10) groundedOk++;
+    if (cold.text.trim().length > 10) coldOk++;
+    if (grounded.text.trim().length > 10) groundedOk++;
   }
   console.log(`cold answered:     ${pct(coldOk)}`);
   console.log(`grounded answered: ${pct(groundedOk)}`);

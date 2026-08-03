@@ -1,5 +1,5 @@
 import type { EvalReport, QuestionCategory } from '../types.js';
-import { formatPct } from './badge.js';
+import { formatPct, isLowConfidence } from './badge.js';
 
 const signed = (delta: number) => `${delta >= 0 ? '+' : ''}${Math.round(delta * 100)}%`;
 
@@ -21,17 +21,25 @@ export function renderMarkdown(report: EvalReport): string {
     `Target model: \`${report.target.model}\` · Grounding: \`${report.groundingSource}\` (${report.groundingMode})`,
   );
   lines.push('');
-  lines.push('| Condition | Accuracy | Correct | Partial | Incorrect | Hallucinations |');
-  lines.push('|---|---|---|---|---|---|');
+  lines.push('| Condition | Accuracy | Graded | Correct | Partial | Incorrect | Hallucinations |');
+  lines.push('|---|---|---|---|---|---|---|');
   lines.push(
-    `| Cold (no context) | **${formatPct(cold.accuracy)}** | ${cold.correct} | ${cold.partial} | ${cold.incorrect} | ${cold.hallucinations} |`,
+    `| Cold (no context) | **${formatPct(cold.accuracy)}** | ${cold.graded} | ${cold.correct} | ${cold.partial} | ${cold.incorrect} | ${cold.hallucinations} |`,
   );
   lines.push(
-    `| Grounded (${report.groundingSource}) | **${formatPct(grounded.accuracy)}** | ${grounded.correct} | ${grounded.partial} | ${grounded.incorrect} | ${grounded.hallucinations} |`,
+    `| Grounded (${report.groundingSource}) | **${formatPct(grounded.accuracy)}** | ${grounded.graded} | ${grounded.correct} | ${grounded.partial} | ${grounded.incorrect} | ${grounded.hallucinations} |`,
   );
   lines.push('');
   lines.push(`**Grounding delta: ${signed(delta)}**`);
   lines.push('');
+  if (isLowConfidence(report)) {
+    const graded = Math.min(cold.graded, grounded.graded);
+    lines.push(
+      `> **Low confidence:** only ${graded} of ${report.config.maxQuestions} requested questions ` +
+        `were graded. Treat the ${signed(delta)} delta as indicative, not measured.`,
+    );
+    lines.push('');
+  }
 
   const categories = CATEGORY_ORDER.filter((c) => cold.byCategory?.[c] || grounded.byCategory?.[c]);
   if (categories.length > 0) {

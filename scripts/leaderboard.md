@@ -7,7 +7,14 @@ never run it from CI.
 ## 1. Prepare
 
 - `sites.txt`: one docs URL per line (pick tools with real developer mindshare).
-- Cost estimate before running: per site ≈ `questions × (2 target + 2 judge calls) + 1 question-gen call`.
+- Cost estimate before running: per site ≈ `questions × (2 target + 2 judge calls)` for the eval
+  itself, **plus derivation, which is one call per chunk, not one per run**: up to
+  `ceil(questions × 1.5)` chunks (`CHUNK_MARGIN`), each allowed one corrective retry — so at
+  most `ceil(questions × 1.5) × 2` question-model calls. At 12 questions that is 48 target+judge
+  calls and up to 36 derivation calls, against the single derivation call this line assumed
+  before per-chunk derivation landed. Derivation calls are small (≤512 completion tokens) and
+  the question model is normally the cheap one, but on a 50-site batch the count is what
+  triggers rate limits — check your endpoint's per-minute ceiling, not just the bill.
   With 12 questions and a cheap question model + mid-tier judge, budget ≈ $0.10-0.20 per site.
 - Configure the endpoint: export `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`
   (optionally `LLM_QUESTION_MODEL` cheap + `LLM_JUDGE_MODEL` strong). Any

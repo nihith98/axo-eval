@@ -113,9 +113,10 @@ Apply in order. The first three do most of the work.
 5. **Unblocked-ness.** Prefer items whose detail file names a concrete next step over ones
    whose write-up says "no design yet" (I2 self-declares as not actionable — believe it).
 6. **Consistency problems from the dossier** are cheap correctness debt on the backlog
-   itself. Fold them into the session, don't spend the top slot on them. Current example:
-   D7 is `fixed` in the index but `open` in `defects/D7-release-0.1.3.md` — 0.1.3 shipped and
-   the detail file was never updated.
+   itself. Fold them into the session, don't spend the top slot on them. Worked example (now
+   resolved, kept for the shape): D7 read `fixed` in the index but `open` in
+   `defects/D7-release-0.1.3.md` — 0.1.3 had shipped and the detail file was never updated.
+   Both files have to change; fixing one leaves the check firing.
 
 ## 5. Output shape — the comparison is the deliverable
 
@@ -153,6 +154,12 @@ Present the ranking before implementing. The user picks.
   user's own untracked notes. The driver only reads what's tracked — ask the user whether
   anything from the last run hasn't been written up yet, rather than assuming the tracked
   backlog is complete.
+- **Drift only sees the current branch.** The driver lists commits since the backlog was last
+  edited *on `HEAD`*, so a clean Drift section is not proof there is no unrecorded work — an
+  unmerged local branch is invisible to it. This has already bitten once: on 2026-08-03 the
+  dossier reported "no commits since" while `feat/question-generation-per-chunk` sat 19 commits
+  ahead, unpushed, holding work that five candidates depended on. Run `git branch -a
+  --sort=-committerdate` and check anything unmerged before trusting a clean Drift section.
 - **The dossier is retrieval, not judgment.** There is deliberately no score formula in
   `triage.mjs`. Don't add one — the ranking depends on project direction, which changes.
 

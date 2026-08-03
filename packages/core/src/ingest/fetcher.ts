@@ -1,4 +1,4 @@
-const USER_AGENT = 'axo-eval/0.1 (+https://github.com/axo/axo-eval)';
+const USER_AGENT = 'axo-eval/0.1 (+https://github.com/nihith98/axo-eval)';
 const TIMEOUT_MS = 15_000;
 
 export interface FetchedDoc {
