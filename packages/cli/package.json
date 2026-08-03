@@ -1,6 +1,6 @@
 {
   "name": "axo-eval",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "description": "Measure how accurately AI models answer questions about your docs - cold vs grounded in llms.txt",
   "type": "module",
   "bin": {
