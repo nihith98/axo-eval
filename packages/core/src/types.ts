@@ -152,7 +152,12 @@ export interface EvalConfig {
   questionTemperature?: number;
   /** Sampling temperature for the judge (D11); defaults to 0. */
   judgeTemperature?: number;
-  /** Sampling seed for reproducible runs (D11), applied to every role. */
+  /**
+   * Sampling seed (D11), sent on every role's request. Not a reproducibility
+   * guarantee: it is only as deterministic as the endpoint honours it, and
+   * question derivation has been observed to diverge under identical inputs
+   * against an OpenAI-compatible local endpoint (D16).
+   */
   seed?: number;
   /** Question-derivation chunk size in characters. */
   chunkSize?: number;

@@ -5,7 +5,7 @@ Measures how accurately AI models answer real questions about a product's docs �
 ## Structure
 
 - `packages/core` — eval pipeline library (`@axo/core`): ingest → questions → cold/grounded runs → judge → score → `EvalReport`
-- `packages/cli` — `axo-eval` npx CLI, emits report.json / report.html / badge.svg
+- `packages/cli` — `axo-eval` npx CLI (the only published package), emits report.json / report.html / badge.svg / summary.md / questions-audit.json
 - `apps/playground` — Hono server + single-page UI (paste URL → report)
 - `action.yml` — composite GitHub Action wrapping the CLI
 

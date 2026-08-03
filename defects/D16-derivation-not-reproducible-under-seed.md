@@ -74,10 +74,12 @@ Two parts, in order of value:
    `EvalAudit` (order-independent, whitespace- and case-normalized). Two runs that were
    supposed to be replicates then differ visibly in one field, instead of silently
    differing in what was asked. This is cheap and is worth doing regardless of the cause.
-2. **Stop promising it.** `--help` currently reads `--seed <n>  Sampling seed for
-   reproducible runs (all roles)`. On this evidence that guarantee does not hold for the
-   derivation role against an OpenAI-compatible local endpoint. Either scope the claim to
-   the roles and providers where it has been verified, or drop it.
+2. **Stop promising it.** — **done 2026-08-03.** `--help` read `--seed <n>  Sampling seed
+   for reproducible runs (all roles)`. On this evidence that guarantee does not hold for the
+   derivation role against an OpenAI-compatible local endpoint, so the claim was dropped in
+   `packages/cli/src/cli.ts` (`--help`), `packages/core/src/types.ts` (`EvalConfig.seed`),
+   `LOCAL_LLAMA_TESTING.md`, and the `axo-eval-pipeline` skill. The flag still works and is
+   still sent on every role's request — only the reproducibility promise is gone.
 
 A third option — pinning the question set explicitly (`--questions-from <file>`) — would
 make controlled comparison possible even while the underlying nondeterminism stands, and

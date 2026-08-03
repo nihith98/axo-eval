@@ -34,7 +34,9 @@ Options:
                              (default: provider default — what real users get)
   --judge-temperature <t>    Judge temperature (default 0, deterministic)
   --question-temperature <t> Question-derivation temperature (default 0)
-  --seed <n>              Sampling seed for reproducible runs (all roles)
+  --seed <n>              Sampling seed sent on every role's request. Not a
+                          reproducibility guarantee — only as deterministic as
+                          the endpoint's seed support (D16)
   --preset <name>         Apply a bundle of settings. Presets:
                             local-small  tuned for a ~4k-context local model
                                          (Ollama gemma etc.); explicit flags win
@@ -56,7 +58,7 @@ Environment (open standard — works with any OpenAI-compatible endpoint):
 Examples:
   LLM_MODEL=gpt-4.1 LLM_API_KEY=sk-... axo-eval run https://docs.example.com
   axo-eval run https://docs.example.com --base-url http://localhost:11434/v1 --target llama3.1
-  axo-eval run https://docs.example.com --base-url http://localhost:11434/v1 --target gemma:4b --preset local-small
+  axo-eval run https://docs.example.com --base-url http://localhost:11434/v1 --target gemma3:4b --preset local-small
   axo-eval run https://docs.example.com --mock --out ./demo
 `;
 

@@ -14,7 +14,7 @@ npx axo-eval@latest run https://hono.dev --mock
 2. Derives real questions from the docs.
 3. Answers each question twice — once cold, once grounded in the docs.
 4. Judges both with an LLM-as-judge and scores accuracy.
-5. Writes `report.html`, `report.json`, `badge.svg`, and `summary.md`.
+5. Writes `report.html`, `report.json`, `badge.svg`, `summary.md`, and `questions-audit.json` (the derivation record, for debugging a run).
 
 ## Usage
 
@@ -31,8 +31,9 @@ Common options:
 | `--out <dir>` | Output directory (default `./axo-eval-report`). |
 | `--min-score <0-100>` | Exit non-zero if grounded accuracy is below this (for CI). |
 | `--json` | Print report JSON to stdout instead of a summary. |
+| `--preset local-small` | Flag bundle tuned for a ~4k-context local model (Ollama gemma etc.); explicit flags still win. |
 
-Run `axo-eval --help` for the full list.
+Run `axo-eval --help` for the full list (there is no `--version` flag).
 
 ## Configuration (real runs)
 

@@ -28,9 +28,9 @@ Distribution *is* the product strategy: `npx axo-eval` must work cold, the GitHu
 
 ## GitHub Action
 
-- `action.yml` at repo root, **composite** action: setup-node → `npx axo-eval@<pinned> run ...` → write markdown summary to `$GITHUB_STEP_SUMMARY` → fail if score < `min-score` input.
+- `action.yml` at repo root, **composite** action, two steps: `npx --yes axo-eval@<version> run ...` → then (`if: always()`) append `axo-eval-report/summary.md` to `$GITHUB_STEP_SUMMARY`. There is no `setup-node` step — the action relies on the runner's preinstalled Node. Failing below `min-score` is the CLI's own non-zero exit, not a separate step.
 - Version by git tags `v1`, `v1.x.y`; move the `v1` major tag on compatible releases.
-- Inputs: `url` (required), `min-score` (default 0), `mock` (default false), `model`/`judge-model`/`base-url`/`api-key` (wired to `LLM_*` env vars, never logged — any OpenAI-compatible endpoint).
+- Inputs: `url` (required), `min-score` (default `0`), `questions` (default `12`), `mock` (default `false`), `version` (default `latest` — the npm version npx runs), and `model`/`judge-model`/`base-url`/`api-key` (wired to `LLM_*` env vars, never logged — any OpenAI-compatible endpoint). Note there is no `question-model` input; the action sets `LLM_MODEL`/`LLM_JUDGE_MODEL` only.
 
 ## CI policy
 
@@ -47,4 +47,4 @@ Distribution *is* the product strategy: `npx axo-eval` must work cold, the GitHu
 
 ## Leaderboard batch runbook
 
-`scripts/leaderboard.md` documents it; essence: loop `axo-eval run <url> --json out/<slug>.json` over the 30-50 target sites with real keys, then aggregate JSONs into a ranked table (grounded accuracy desc). Budget ≈ maxQuestions × 2 conditions × sites LLM calls — estimate cost before running.
+`scripts/leaderboard.md` documents it; essence: loop `axo-eval run <url> --out out/<slug>` over the 30-50 target sites with real keys, then aggregate each `out/<slug>/report.json` into a ranked table (grounded accuracy desc). `--json` prints the report to stdout instead — it takes no filename, so the batch uses `--out`. Budget per site ≈ `questions × (2 target + 2 judge calls) + 1 question-gen call` — estimate cost before running.
