@@ -3,8 +3,18 @@ import { runEval } from '../src/index.js';
 import { renderBadge } from '../src/report/badge.js';
 import { renderHtml } from '../src/report/html.js';
 import { renderMarkdown } from '../src/report/markdown.js';
-import type { EvalReport } from '../src/types.js';
+import { deriveQuestions } from '../src/pipeline/questions/index.js';
+import { MockClient } from '../src/llm/mock.js';
+import type { EvalReport, IngestedPage } from '../src/types.js';
 import { startFixtureSite } from './fixture-site.js';
+
+const page = (url: string, text: string): IngestedPage => ({ url, text });
+// Distinct, low-overlap sentences: within-page chunks stay dissimilar (so they
+// aren't flagged as near-duplicates) while carrying real words and punctuation.
+const sentence = (tag: string, i: number) =>
+  `${tag}alpha${i} ${tag}bravo${i} ${tag}charlie${i} ${tag}delta${i} ${tag}echo${i} ${tag}foxtrot${i} covers ${tag}golf${i} ${tag}hotel${i} clearly.`;
+const prose = (tag: string, n: number) =>
+  Array.from({ length: n }, (_, i) => sentence(tag, i)).join(' ');
 
 describe('runEval end-to-end (mock models, fixture site)', () => {
   let site: Awaited<ReturnType<typeof startFixtureSite>>;
@@ -165,6 +175,28 @@ describe('runEval end-to-end (mock models, fixture site)', () => {
     } finally {
       await empty.close();
     }
+  });
+});
+
+describe('truncated question-model replies degrade loudly (0.1.5 regression)', () => {
+  it('completes the run, reports the shortfall, and names the truncation', async () => {
+    const warnings: string[] = [];
+    const questions = await deriveQuestions(
+      new MockClient('truncating'),
+      [page('https://e.com/a', prose('aay', 60)), page('https://e.com/b', prose('bee', 60))],
+      8,
+      warnings,
+    );
+
+    // The old behavior: salvage recovers a couple of items, run "succeeds".
+    expect(questions.length).toBeLessThan(8);
+    expect(warnings.some((w) => w.startsWith('Derived '))).toBe(true);
+    expect(warnings.some((w) => w.includes('finish_reason=length'))).toBe(true);
+    // Every chunk here is cut before any complete JSON object, so derivation
+    // yields zero questions, not merely a shortfall — deriveQuestions also
+    // reports the zero-question failure prefix (index.ts hard-fails the whole
+    // run on this string when called through runEval).
+    expect(warnings.some((w) => w.startsWith('Question derivation failed:'))).toBe(true);
   });
 });
 

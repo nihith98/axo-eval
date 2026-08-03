@@ -1,6 +1,6 @@
 import { createClient, defaultModelFor } from './llm/client.js';
 import { ingest } from './ingest/index.js';
-import { deriveQuestions, productNameFromTitle, productNameFromHost } from './pipeline/questions.js';
+import { deriveQuestions, productNameFromTitle, productNameFromHost } from './pipeline/questions/index.js';
 import { planGrounding } from './pipeline/grounding.js';
 import { runDualConditions } from './pipeline/runner.js';
 import { judgeAnswers } from './pipeline/judge.js';
@@ -16,7 +16,7 @@ export {
   repairJsonDelimiters,
 } from './llm/client.js';
 export {
-  questionPrompt,
+  singleQuestionPrompt,
   judgePrompt,
   COLD_SYSTEM,
   groundedSystem,
@@ -24,11 +24,11 @@ export {
   VERDICT_RETRY,
 } from './pipeline/prompts.js';
 export { renderHtml } from './report/html.js';
-export { renderBadge, formatPct } from './report/badge.js';
+export { renderBadge, formatPct, isLowConfidence, LOW_CONFIDENCE_GRADED } from './report/badge.js';
 export { renderMarkdown } from './report/markdown.js';
 export { ingest } from './ingest/index.js';
 export { scoreCondition, scoreAll } from './pipeline/score.js';
-export { qualifyQuestion, productNameFromTitle, productNameFromHost } from './pipeline/questions.js';
+export { qualifyQuestion, productNameFromTitle, productNameFromHost } from './pipeline/questions/index.js';
 export { planGrounding, type GroundingPlan } from './pipeline/grounding.js';
 
 /**
@@ -89,7 +89,13 @@ export async function runEval(
     // Surface the collected cause(s) — a bare message here made real
     // failures (bad key, wrong endpoint, unparseable output) undebuggable.
     const causes = warnings.filter(
-      (w) => w.startsWith('Question derivation') || w.startsWith('Dropped question'),
+      (w) =>
+        w.startsWith('Question derivation') ||
+        w.startsWith('Dropped question') ||
+        // The shortfall warning carries the per-outcome tally — the only thing
+        // that says *why* nothing came back. Dropping it here would leave the
+        // hard-fail message as vague as it was before Task 8.
+        w.startsWith('Derived '),
     );
     throw new Error(
       `Question derivation produced no usable questions.${causes.length ? ` Cause: ${causes.join(' | ')}` : ''}`,

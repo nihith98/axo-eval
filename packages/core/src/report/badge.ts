@@ -12,12 +12,30 @@ function badgeColor(accuracy: number): string {
   return '#f85149';
 }
 
+/**
+ * Minimum graded questions before a score reads as measured rather than
+ * indicative. One shared const so the markdown, HTML, and badge renderers
+ * cannot drift apart on what counts as low confidence.
+ */
+export const LOW_CONFIDENCE_GRADED = 5;
+
+/**
+ * True when either condition graded too few questions. The weaker side governs:
+ * a grounding delta is only as trustworthy as the thinner of the two samples it
+ * subtracts.
+ */
+export function isLowConfidence(report: EvalReport): boolean {
+  return (
+    Math.min(report.scores.cold.graded, report.scores.grounded.graded) < LOW_CONFIDENCE_GRADED
+  );
+}
+
 /** Flat shields.io-style SVG badge: grounded accuracy (fallback cold). */
 export function renderBadge(report: EvalReport): string {
   const score =
     report.scores.grounded.graded > 0 ? report.scores.grounded.accuracy : report.scores.cold.accuracy;
   const label = 'agent answer accuracy';
-  const value = formatPct(score);
+  const value = formatPct(score) + (isLowConfidence(report) ? '?' : '');
   const color = badgeColor(score);
 
   const labelWidth = 6 * label.length + 12;

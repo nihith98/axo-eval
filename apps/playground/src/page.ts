@@ -1,6 +1,12 @@
+import { LOW_CONFIDENCE_GRADED } from '@axo/core';
+
 /**
  * The playground page, inlined so the Hono app stays Workers-portable
  * (no fs reads in request handlers). Self-contained: no external assets.
+ *
+ * LOW_CONFIDENCE_GRADED is imported (not re-declared) and baked into the
+ * inlined client script below at build time, so the client-side threshold
+ * can never drift from the one used by the markdown/HTML/badge renderers.
  */
 export const PAGE_HTML = `<!doctype html>
 <html lang="en">
@@ -132,6 +138,9 @@ export const PAGE_HTML = `<!doctype html>
   #mockNote { display:none; margin-bottom:18px; border:1px solid var(--warn);
               background:rgba(210,153,34,.1); color:#e3b341; border-radius:8px;
               padding:12px 16px; font-size:14px; }
+  #lowConfNote { display:none; margin-top:14px; border:1px solid var(--warn);
+                 background:rgba(210,153,34,.1); color:#e3b341; border-radius:8px;
+                 padding:12px 16px; font-size:14px; }
   footer { margin-top:70px; color:var(--muted); font-size:12px; font-family:var(--mono); }
   footer a { color:var(--accent); }
 </style>
@@ -184,6 +193,7 @@ export const PAGE_HTML = `<!doctype html>
       <div class="deltabox"><div class="big" id="delta">–</div><div class="sub">GROUNDING Δ</div></div>
       <div class="tile"><div class="big" id="groundPct">–</div><div class="sub" id="groundSub">Grounded — llms.txt</div></div>
     </div>
+    <div id="lowConfNote"></div>
     <div id="categoryBreakdown" style="display:none">
       <h2># accuracy by question category</h2>
       <table class="cat-table">
@@ -206,6 +216,9 @@ export const PAGE_HTML = `<!doctype html>
   var form = document.getElementById('form');
   var running = false;
   var lastReport = null;
+  // Baked in at build time from @axo/core's exported const — see the import
+  // at the top of page.ts. Never hardcode this number here.
+  var LOW_CONFIDENCE_GRADED = ${LOW_CONFIDENCE_GRADED};
 
   function pct(x) { var p = x * 100; return p >= 10 ? Math.round(p) + '%' : p.toFixed(1) + '%'; }
   function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
@@ -337,6 +350,20 @@ export const PAGE_HTML = `<!doctype html>
       'Grounded — ' + report.groundingSource + ' (' + s.grounded.correct + '\\u2713 ' + s.grounded.partial + '~ ' + s.grounded.incorrect + '\\u2717)';
     var d = Math.round(s.delta * 100);
     document.getElementById('delta').textContent = (d >= 0 ? '+' : '') + d + '%';
+
+    // Client-side mirror of core's isLowConfidence: the weaker condition
+    // governs, because a grounding delta is only as trustworthy as the
+    // thinner of the two samples it subtracts.
+    var lowConfNote = document.getElementById('lowConfNote');
+    var minGraded = Math.min(s.cold.graded, s.grounded.graded);
+    if (minGraded < LOW_CONFIDENCE_GRADED) {
+      lowConfNote.innerHTML = '<strong>Low confidence:</strong> only ' + minGraded + ' of ' +
+        report.config.maxQuestions + ' requested questions were graded. Treat the ' +
+        (d >= 0 ? '+' : '') + d + '% delta as indicative, not measured.';
+      lowConfNote.style.display = 'block';
+    } else {
+      lowConfNote.style.display = 'none';
+    }
 
     // Read scores.*.byCategory as-is — no client-side reshaping (matches
     // report.html's category table; both read the same field).

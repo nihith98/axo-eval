@@ -82,7 +82,7 @@ async function gradeOne(
       // json_mode is deliberately NOT forced here: the live eval
       // (scripts/prompt-eval.mjs) showed it raises the empty-response rate on
       // Ollama-served small models without improving parse success.
-      const output = await judge.complete({
+      const { text: output } = await judge.complete({
         prompt: attempt === 0 ? prompt : prompt + corrective,
         maxTokens,
         temperature,

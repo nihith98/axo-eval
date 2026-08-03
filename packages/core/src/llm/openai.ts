@@ -1,4 +1,4 @@
-import type { CompleteParams, LlmClient } from './client.js';
+import type { CompleteParams, CompletionResult, LlmClient } from './client.js';
 
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 
@@ -41,7 +41,7 @@ export class OpenAiCompatClient implements LlmClient {
     temperature,
     seed,
     jsonMode,
-  }: CompleteParams): Promise<string> {
+  }: CompleteParams): Promise<CompletionResult> {
     const messages: Array<{ role: string; content: string }> = [];
     if (system) messages.push({ role: 'system', content: system });
     messages.push({ role: 'user', content: prompt });
@@ -73,9 +73,10 @@ export class OpenAiCompatClient implements LlmClient {
       throw new Error(`LLM API error ${res.status} from ${this.baseUrl}: ${(await res.text()).slice(0, 300)}`);
     }
     const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
     };
-    return data.choices?.[0]?.message?.content ?? '';
+    const choice = data.choices?.[0];
+    return { text: choice?.message?.content ?? '', finishReason: choice?.finish_reason };
   }
 
   private post(body: Record<string, unknown>): Promise<Response> {

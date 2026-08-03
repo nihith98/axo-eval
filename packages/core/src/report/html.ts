@@ -1,5 +1,5 @@
 import type { AnswerResult, EvalReport, QuestionCategory, QuestionResult } from '../types.js';
-import { formatPct } from './badge.js';
+import { formatPct, isLowConfidence } from './badge.js';
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -87,6 +87,10 @@ export function renderHtml(report: EvalReport): string {
     ? `<div class="mock-note"><strong>Demo run — mock models.</strong> Answers and verdicts are canned by the deterministic mock client; nothing was evaluated. Run without <code>--mock</code> (or uncheck mock mode) for a real evaluation.</div>`
     : '';
 
+  const lowConfNote = isLowConfidence(report)
+    ? `<div class="lowconf"><strong>Low confidence:</strong> only ${Math.min(cold.graded, grounded.graded)} of ${report.config.maxQuestions} requested questions were graded. Treat the ${deltaSigned} delta as indicative, not measured.</div>`
+    : '';
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -139,6 +143,8 @@ export function renderHtml(report: EvalReport): string {
   .num { color:var(--muted); font-family:ui-monospace,Consolas,monospace; margin-right:6px; }
   .mock-note { border:1px solid var(--warn); background:rgba(210,153,34,.1); color:#e3b341;
                border-radius:8px; padding:12px 16px; margin-bottom:20px; font-size:14px; }
+  .lowconf { background:rgba(210,153,34,.12); border:1px solid var(--warn); border-radius:8px;
+             padding:12px 14px; margin-top:14px; font-size:14px; color:var(--text); }
   footer { margin-top:48px; color:var(--muted); font-size:12px; }
   a { color:var(--accent); }
 </style>
@@ -166,6 +172,8 @@ export function renderHtml(report: EvalReport): string {
       <div class="sub">Grounded — with ${esc(report.groundingSource)} (${grounded.correct}✓ ${grounded.partial}~ ${grounded.incorrect}✗, ${grounded.hallucinations} hallucinations)</div>
     </div>
   </div>
+
+  ${lowConfNote}
 
   ${categoryTable}
 

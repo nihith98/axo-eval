@@ -68,8 +68,6 @@ const PRESETS: Record<string, Partial<CliArgs>> = {
     questions: 6,
     pages: 10,
     chunkSize: 800,
-    maxChunks: 5,
-    chunksPerPage: 1,
     groundingChars: 3000,
     contextTokens: 4096,
   },

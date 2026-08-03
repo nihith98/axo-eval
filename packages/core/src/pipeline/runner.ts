@@ -69,7 +69,7 @@ async function ask(
   for (let attempt = 0; attempt < 2; attempt++) {
     let text: string;
     try {
-      text = (await target.complete({ system, prompt: question, maxTokens, temperature, seed })).trim();
+      text = (await target.complete({ system, prompt: question, maxTokens, temperature, seed })).text.trim();
     } catch (err) {
       return { text: '', error: `Answer failed: ${(err as Error).message}` };
     }
